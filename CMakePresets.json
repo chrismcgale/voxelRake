@@ -1,0 +1,57 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {"major": 3, "minor": 25, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Device library, tests, demo and benchmark for this GPU",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "CMAKE_CUDA_ARCHITECTURES": "native"}
+    },
+    {
+      "name": "all-archs",
+      "displayName": "Compile for all supported architectures; needs no GPU",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/all-archs",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
+    },
+    {
+      "name": "no-cub",
+      "displayName": "Without the CUB reference",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/no-cub",
+      "cacheVariables": {"VR_CUB": "OFF"}
+    },
+    {
+      "name": "host",
+      "displayName": "CPU reference and host tests; needs no CUDA",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/host",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "VR_CUDA": "OFF"}
+    },
+    {
+      "name": "host-sanitize",
+      "displayName": "Host tests with address and undefined-behaviour sanitizers",
+      "inherits": "host",
+      "binaryDir": "${sourceDir}/build/host-sanitize",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name": "release", "configurePreset": "release"},
+    {"name": "all-archs", "configurePreset": "all-archs"},
+    {"name": "no-cub", "configurePreset": "no-cub"},
+    {"name": "host", "configurePreset": "host"},
+    {"name": "host-sanitize", "configurePreset": "host-sanitize"}
+  ],
+  "testPresets": [
+    {"name": "release", "configurePreset": "release", "output": {"outputOnFailure": true}},
+    {"name": "no-cub", "configurePreset": "no-cub", "output": {"outputOnFailure": true}},
+    {"name": "host", "configurePreset": "host", "output": {"outputOnFailure": true}},
+    {"name": "host-sanitize", "configurePreset": "host-sanitize", "output": {"outputOnFailure": true}}
+  ]
+}

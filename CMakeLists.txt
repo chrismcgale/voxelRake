@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.25)
 project(voxelrake VERSION 0.1.0 LANGUAGES CXX)
 
+option(VR_CUDA "Build the device library" ON)
+option(VR_CUB "Build the CUB reference for tests and benchmarks" ON)
+option(VR_TESTS "Build the tests (needs Catch2 3)" ON)
+option(VR_TOOLS "Build the demo and the benchmark" ON)
+
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
@@ -10,9 +15,47 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(host_warnings INTERFACE)
-target_compile_options(host_warnings INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
+target_compile_options(host_warnings INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>
+                                               $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-Wall>)
 
-# Reference backend. It needs no CUDA.
+# Reference backend and readers. They need no CUDA.
 add_library(${PROJECT_NAME}_host STATIC src/cpu/status.cpp src/cpu/voxel_filter.cpp)
 target_include_directories(${PROJECT_NAME}_host PUBLIC include)
 target_link_libraries(${PROJECT_NAME}_host PRIVATE host_warnings)
+
+add_library(${PROJECT_NAME}_io STATIC io/boreas.cpp io/synthetic.cpp)
+target_include_directories(${PROJECT_NAME}_io PUBLIC io)
+target_link_libraries(${PROJECT_NAME}_io PUBLIC ${PROJECT_NAME}_host PRIVATE host_warnings)
+
+if(VR_CUDA)
+    # Volta to Ampere, Jetson Orin, and the newest consumer cards. Override it for a faster build.
+    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+        set(CMAKE_CUDA_ARCHITECTURES 75 87 120)
+    endif()
+    enable_language(CUDA)
+    set(CMAKE_CUDA_STANDARD 20)
+    set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+    set(CMAKE_CUDA_EXTENSIONS OFF)
+    find_package(CUDAToolkit REQUIRED)
+
+    add_library(${PROJECT_NAME} STATIC src/cuda/buffer.cpp src/cuda/scan.cu src/cuda/reduce.cu
+                                       src/cuda/radix_sort.cu src/cuda/voxel_filter.cu)
+    target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_host CUDA::cudart
+                                          PRIVATE host_warnings)
+
+    if(VR_CUB)
+        add_library(${PROJECT_NAME}_cub STATIC src/cub/cub_reference.cu)
+        target_include_directories(${PROJECT_NAME}_cub PUBLIC src/cub)
+        target_link_libraries(${PROJECT_NAME}_cub PUBLIC ${PROJECT_NAME} PRIVATE host_warnings)
+    endif()
+endif()
+
+if(VR_TESTS)
+    enable_testing()
+    find_package(Catch2 3 REQUIRED)
+    add_subdirectory(tests)
+endif()
+if(VR_TOOLS AND VR_CUDA)
+    add_subdirectory(bench)
+    add_subdirectory(demo)
+endif()
