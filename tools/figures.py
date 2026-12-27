@@ -140,7 +140,7 @@ def scaling() -> None:
     ratio.axvline(211_000, color=GREY, lw=0.6, ls=":")
     ratio.set(title="(f) native time / CUB time", xscale="log", ylim=(0, None))
     ratio.minorticks_off()
-    ratio.legend(loc="lower left", ncols=2, fontsize=7.5, handlelength=1.4, columnspacing=1.0)
+    ratio.legend(loc="lower center", ncols=3, fontsize=7.5, handlelength=1.4, columnspacing=1.0)
     for ax in axes[:, 0]:
         ax.set_ylabel("wall time [µs]")
     for ax in axes[1]:

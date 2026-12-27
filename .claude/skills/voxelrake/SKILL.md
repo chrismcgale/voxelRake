@@ -1,0 +1,76 @@
+---
+name: voxelrake
+description: Build, test, measure and change this CUDA/C++20 LiDAR library. Use it for work on the voxel filter, the scan, reduction, compaction and sort kernels, the benchmark, the figures, or the 10 Hz latency.
+---
+
+# voxelrake runbook
+
+## Run
+
+```bash
+cmake --preset release && cmake --build --preset release -j4
+ctest --preset release                       # host and GPU tests
+ctest --preset release -L host               # host tests only
+build/release/demo/demo                      # synthetic scan
+scans=$(tools/fetch_boreas.sh)               # 20 real scans, 99 MB, outside of the repo
+build/release/demo/demo --scan "$(ls "$scans"/*.bin | head -1)" --out /tmp/scan
+python3 tools/measure.py scaling             # also: latency, tail, stalls
+python3 tools/figures.py --scan <file.bin>
+python3 tools/animate.py <file.bin>
+```
+
+Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile only, no GPU).
+
+## Debug and common errors
+
+- **`kCapacity`**: a buffer or a workspace is too small. `required` gives the necessary count.
+- **Many points in `out_of_range`**: increase `axis_bits` or `leaf`. The range is 2^(axis_bits - 1) * leaf.
+- **A kernel does not end**: a look-back waits for a state that no block writes. Make sure that the
+  states and the tile counter are zero before the launch, and that no block returns early.
+- **Results change between runs**: look for a store that splits the flag and the value of a state,
+  or for a float sum. All sums must be integers.
+- **Benchmark numbers change between processes at 10 Hz**: use `--jitter-ms 20`. See Gotchas.
+- **`--preset release` fails at configure**: `native` needs a GPU. Use `all-archs`.
+
+## Architecture
+
+- `include/voxelrake/voxel_key.hpp`: frame, range, key layout, fixed-point sums. Host and device
+  compile the same functions.
+- `src/cuda/scan_kernel.cuh`: the look-back scan with a functor as input. The voxel filter and the
+  compaction use it.
+- `src/cuda/radix_sort.cu`: one digit count, then one look-back pass for each 8-bit digit.
+- `src/cuda/voxel_filter.cu`: keys, sort, voxel numbers, integer sums, centroids.
+- `src/cub/`: the same operations through CUB. Only the tests and the benchmark use it.
+- `src/cpu/`, `include/voxelrake/cpu_*.hpp`: the CPU reference.
+- `io/`: Boreas reader and synthetic scan. `demo/`, `bench/`, `tools/`: programs and scripts.
+
+Conventions: metres, sensor frame, constructors throw, frame functions return `Status` and do not
+allocate. The name of the project is in the CMake project name, the namespace, the include directory
+and this skill directory.
+
+## Gotchas
+
+- The scan of one tile depends on earlier tiles. A tile number must come from the atomic counter, not
+  from `blockIdx`, because the hardware does not promise a start order.
+- Rejected points have the key ~0. The sort uses one bit more than the cell needs (3b + 1), so that
+  these points come last.
+- Do not write `a * b + c` in the voxel arithmetic. `nvcc` fuses it, the host compiler does not, and
+  the bits are then different.
+- The sort swaps its spans when the number of passes is odd. Read the result from `keys`.
+- At 10 Hz, the GPU sometimes does not answer for up to 4 ms. These stalls end on a 20 ms grid. A
+  frame clock with an exact 100 ms period keeps one phase to this grid, so it always hits the stalls
+  or never does.
+- A percentile of 100 samples at p99 is almost the maximum. Use many frames.
+- CI compiles the kernels but does not run them. Run the GPU tests locally before each commit.
+
+## Changelog and decisions
+
+Newest first.
+
+- First milestone: native primitives, voxel filter, reader, tests, benchmark, study of the 10 Hz tail.
+- Decision: native kernels are the default, and CUB is only a reference.
+- Decision: integer fixed-point sums, not float sums. The result is the same for each run, each input
+  order, and for the CPU and the GPU.
+- Decision: a 64-bit key with a selectable number of bits. Fewer bits give fewer sort passes.
+- Removed: a correction for the empty slots of the last sort tile. A mutation test showed that no
+  later tile reads that count.
