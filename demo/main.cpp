@@ -38,8 +38,9 @@ Options parse_options(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view name = argv[i];
         if (i + 1 == argc) {
-            throw std::invalid_argument("usage: demo [--scan file.bin] [--leaf metres] "
-                                        "[--axis-bits 1..21] [--out prefix]");
+            throw std::invalid_argument(
+                "usage: demo [--scan file.bin] [--leaf metres] "
+                "[--axis-bits 1..21] [--out prefix]");
         }
         const std::string_view value = argv[++i];
         if (name == "--scan") {
@@ -89,8 +90,8 @@ int run(const Options& options) {
         std::fprintf(stderr, "voxel filter: %s\n", to_string(status.code));
         return 1;
     }
-    std::printf("input:  %s, %u points\n",
-                options.scan.empty() ? "synthetic scan" : "Boreas scan", n);
+    std::printf("input:  %s, %u points\n", options.scan.empty() ? "synthetic scan" : "Boreas scan",
+                n);
     std::printf("output: %u voxels of %.3f m; rejected: %u not finite, %u out of range\n",
                 stats.voxels, options.voxel.leaf, stats.non_finite, stats.out_of_range);
     if (!options.out.empty()) {

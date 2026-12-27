@@ -1,12 +1,12 @@
-// Finds intervals in which the GPU does not answer. It starts a one-element scan, waits for it, makes
-// a pause, and starts again. A run that takes longer than the threshold is a stall.
+// Finds intervals in which the GPU does not answer. It starts a one-element scan, waits for it,
+// makes a pause, and starts again. A run that takes longer than the threshold is a stall.
 //
 //     stall_probe [seconds] [pause_us] [threshold_us]
 //
 // pause_us is the mean of a uniform random pause from 0 to 2 * pause_us. A random pause cannot keep
 // a constant phase to a periodic event in the driver, which a fixed period can do.
-// Output: one JSON object. Each stall has its start [ms], its length [us] and the pause before it [us].
-// The histogram gives, for each pause length, the number of runs and the number of stalls.
+// Output: one JSON object. Each stall has its start [ms], its length [us] and the pause before it
+// [us]. The histogram gives, for each pause length, the number of runs and the number of stalls.
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -90,8 +90,8 @@ void run(int argc, char** argv) {
     std::cout << "{\"seconds\":" << seconds << ",\"pause_us\":" << pause_us
               << ",\"threshold_us\":" << threshold_us << ",\"runs\":" << runs << ",\"stalls\":[";
     for (std::size_t i = 0; i < stalls.size(); ++i) {
-        std::cout << (i == 0 ? "[" : ",[") << stalls[i].start_ms << ',' << stalls[i].length_us << ','
-                  << stalls[i].pause_us << ']';
+        std::cout << (i == 0 ? "[" : ",[") << stalls[i].start_ms << ',' << stalls[i].length_us
+                  << ',' << stalls[i].pause_us << ']';
     }
     std::cout << "],\"histogram\":[";
     for (std::size_t i = 0; i < kBins; ++i) {

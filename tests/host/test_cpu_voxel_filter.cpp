@@ -82,10 +82,9 @@ TEST_CASE("the CPU radix sort agrees with std::stable_sort") {
             });
             std::vector<cpu::KeyValue<std::uint64_t>> spare;
             cpu::radix_sort(data, spare, bits);
-            CHECK(std::equal(data.begin(), data.end(), expected.begin(), expected.end(),
-                             [](const auto& a, const auto& b) {
-                                 return a.key == b.key && a.value == b.value;
-                             }));
+            CHECK(std::equal(
+                data.begin(), data.end(), expected.begin(), expected.end(),
+                [](const auto& a, const auto& b) { return a.key == b.key && a.value == b.value; }));
         }
     }
 }

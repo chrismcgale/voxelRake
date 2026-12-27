@@ -17,8 +17,8 @@ from pathlib import Path
 import matplotlib
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from ply import positions, read_ply
 from plot_style import IMAGES, ROOT
+from ply import positions, read_ply
 
 WIDTH, HEIGHT = 960, 540
 OVERSAMPLE = 2  # render larger, then reduce: smooth edges
@@ -140,7 +140,7 @@ def main() -> None:
     points, centroids = positions(raw), positions(voxels)
     cells = np.stack([voxels["cx"], voxels["cy"], voxels["cz"]], axis=1)
 
-    # Find the voxel of each point with the rule of the library. A point without a voxel is an error.
+    # Find the voxel of each point with the rule of the library. Each point must have a voxel.
     lookup = {tuple(c): i for i, c in enumerate(cells.tolist())}
     point_cells = np.floor(points / np.float32(LEAF)).astype(np.int32)
     owner = np.array([lookup[tuple(c)] for c in point_cells.tolist()])
@@ -167,7 +167,9 @@ def main() -> None:
             draw_points(canvas, camera, moved[near], point_colour[near], 1.0)
         image = Image.fromarray(canvas.astype(np.uint8))
         if grow > 0:
-            draw_cubes(image, camera, centres[near_voxels], LEAF * 0.92 * grow, voxel_colour[near_voxels])
+            draw_cubes(
+                image, camera, centres[near_voxels], LEAF * 0.92 * grow, voxel_colour[near_voxels]
+            )
         image = image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
         draw = ImageDraw.Draw(image)
         draw.rectangle((0, 0, WIDTH, 40), fill="white")

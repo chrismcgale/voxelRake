@@ -43,7 +43,8 @@ __device__ __forceinline__ std::uint32_t scan_look_back(std::uint64_t* states, s
 }
 
 __device__ __forceinline__ std::uint32_t take_tile(std::uint64_t* states) {
-    return static_cast<std::uint32_t>(atomicAdd(reinterpret_cast<unsigned long long*>(states), 1ULL));
+    return static_cast<std::uint32_t>(
+        atomicAdd(reinterpret_cast<unsigned long long*>(states), 1ULL));
 }
 
 template <bool kInclusive, class Input>

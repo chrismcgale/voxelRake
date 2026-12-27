@@ -31,7 +31,8 @@ std::string cpu_name() {
 
 std::string power_source() {
     std::error_code error;
-    for (const auto& entry : std::filesystem::directory_iterator("/sys/class/power_supply", error)) {
+    for (const auto& entry :
+         std::filesystem::directory_iterator("/sys/class/power_supply", error)) {
         if (first_line(entry.path() / "type") == "Mains") {
             return first_line(entry.path() / "online") == "1" ? "AC" : "battery";
         }

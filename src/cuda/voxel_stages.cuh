@@ -1,6 +1,6 @@
 #pragma once
-// The stages of the voxel filter that are not primitives. The CUB reference uses the same stages, so
-// a comparison of the two filters shows only the effect of the sort and the scan.
+// The stages of the voxel filter that are not primitives. The CUB reference uses the same stages,
+// so a comparison of the two filters shows only the effect of the sort and the scan.
 #include "kernel_util.cuh"
 #include "voxelrake/voxel_filter.hpp"
 

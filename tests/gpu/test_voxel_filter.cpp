@@ -36,7 +36,8 @@ bool same_bits(const A& a, const B& b) {
 }
 
 // Compares with the map oracle (independent arithmetic) and with the CPU filter (same bits).
-void check_filter(VoxelFilter& filter, const std::vector<Point4>& points, const VoxelConfig& config) {
+void check_filter(VoxelFilter& filter, const std::vector<Point4>& points,
+                  const VoxelConfig& config) {
     const Stream stream;
     const auto device_points = to_device(points);
     VoxelStats stats{};
@@ -96,8 +97,8 @@ TEST_CASE("the voxel filter agrees with both oracles for each size") {
 
 TEST_CASE("the voxel filter agrees with both oracles on a synthetic scan") {
     const auto scan = io::make_synthetic_scan({});
-    VoxelFilter filter({static_cast<std::uint32_t>(scan.size()),
-                        static_cast<std::uint32_t>(scan.size())});
+    VoxelFilter filter(
+        {static_cast<std::uint32_t>(scan.size()), static_cast<std::uint32_t>(scan.size())});
     for (const VoxelConfig config : {VoxelConfig{0.05F, 14}, {0.1F, 13}, {0.1F, 21}, {0.5F, 11}}) {
         check_filter(filter, scan, config);
     }
@@ -121,7 +122,8 @@ TEST_CASE("the voxel filter handles special point sets") {
         std::vector<Point4> points;
         for (int i = -2000; i <= 2000; ++i) {
             const float border = static_cast<float>(i) * 0.1F;
-            points.push_back({border, std::nextafter(border, 1e9F), std::nextafter(border, -1e9F), 0});
+            points.push_back(
+                {border, std::nextafter(border, 1e9F), std::nextafter(border, -1e9F), 0});
             points.push_back({static_cast<float>(i) / 10.0F, -border, 0.0F, 0});
         }
         check_filter(filter, points, {0.1F, 21});

@@ -31,7 +31,8 @@ __host__ __device__ constexpr std::uint32_t passes_for(std::uint32_t key_bits) {
 }
 
 template <class Key>
-__device__ __forceinline__ std::uint32_t digit_of(Key key, std::uint32_t shift, std::uint32_t mask) {
+__device__ __forceinline__ std::uint32_t digit_of(Key key, std::uint32_t shift,
+                                                  std::uint32_t mask) {
     return static_cast<std::uint32_t>(key >> shift) & mask;
 }
 
@@ -165,7 +166,8 @@ __global__ void sort_pass_kernel(const Key* keys_in, const std::uint32_t* values
 
     for (std::uint32_t k = 0; k < kItems; ++k) {
         const std::uint32_t digit = digit_of(keys[k], shift, mask);
-        ranks[k] = static_cast<std::uint16_t>(ranks[k] + digit_first[digit] + warp_counts[warp][digit]);
+        ranks[k] =
+            static_cast<std::uint16_t>(ranks[k] + digit_first[digit] + warp_counts[warp][digit]);
         sorted[ranks[k]] = keys[k];
     }
     __syncthreads();
@@ -235,14 +237,14 @@ Status sort(SortPairs<Key>& data, std::uint32_t key_bits, const SortWorkspace& w
     constexpr std::uint32_t kMaxCountBlocks = 256;
     const std::uint32_t count_blocks = std::min(blocks_for(n, kThreads * 16), kMaxCountBlocks);
     digit_count_kernel<<<count_blocks, kThreads, 0, stream>>>(data.keys.data, n, key_bits,
-                                                             digit_starts);
+                                                              digit_starts);
     digit_start_kernel<<<passes, kThreads, 0, stream>>>(digit_starts);
     for (std::uint32_t p = 0; p < passes; ++p) {
         const std::uint32_t shift = p * kDigitBits;
         const std::uint32_t mask = (1U << std::min(kDigitBits, key_bits - shift)) - 1;
         sort_pass_kernel<Key, kHasValues><<<tiles, kThreads, 0, stream>>>(
-            data.keys.data, data.values.data, data.spare_keys.data, data.spare_values.data, n, shift,
-            mask, tile_counters + p, digit_starts + p * kDigits,
+            data.keys.data, data.values.data, data.spare_keys.data, data.spare_values.data, n,
+            shift, mask, tile_counters + p, digit_starts + p * kDigits,
             states + std::size_t{p} * tiles * kDigits);
         std::swap(data.keys, data.spare_keys);
         std::swap(data.values, data.spare_values);

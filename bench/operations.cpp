@@ -37,9 +37,9 @@ std::vector<T> random_values(u32 n, T mask) {
 template <class T>
 DeviceBuffer<T> to_device(const std::vector<T>& host) {
     DeviceBuffer<T> device(static_cast<u32>(host.size()));
-    detail::require_cuda(cudaMemcpy(device.data(), host.data(), host.size() * sizeof(T),
-                                    cudaMemcpyHostToDevice),
-                         "upload the input");
+    detail::require_cuda(
+        cudaMemcpy(device.data(), host.data(), host.size() * sizeof(T), cudaMemcpyHostToDevice),
+        "upload the input");
     return device;
 }
 
@@ -52,13 +52,20 @@ std::vector<u8> random_flags(u32 n) {
 class DeviceValues final : public Operation {
 public:
     DeviceValues(const OperationConfig& config, bool use_cub)
-        : operation_(config.operation), use_cub_(use_cub),
-          in_(to_device(random_values<u32>(config.n, 15))), flags_(to_device(random_flags(config.n))),
-          out_(config.n), scalar_(1), scan_workspace_(config.n), reduce_workspace_(config.n)
+        : operation_(config.operation),
+          use_cub_(use_cub),
+          in_(to_device(random_values<u32>(config.n, 15))),
+          flags_(to_device(random_flags(config.n))),
+          out_(config.n),
+          scalar_(1),
+          scan_workspace_(config.n),
+          reduce_workspace_(config.n)
 #ifdef HAVE_CUB_REFERENCE
-          , cub_workspace_(cub_reference::bytes_for(config.n))
+          ,
+          cub_workspace_(cub_reference::bytes_for(config.n))
 #endif
-    {}
+    {
+    }
 
     bool on_device() const override { return true; }
 
@@ -66,9 +73,11 @@ public:
 #ifdef HAVE_CUB_REFERENCE
         if (use_cub_) {
             if (operation_ == "scan") {
-                require(cub_reference::inclusive_scan(in_.span(), out_.data(), cub_workspace_, stream));
+                require(
+                    cub_reference::inclusive_scan(in_.span(), out_.data(), cub_workspace_, stream));
             } else if (operation_ == "reduce") {
-                require(cub_reference::reduce_sum(in_.span(), scalar_.data(), cub_workspace_, stream));
+                require(
+                    cub_reference::reduce_sum(in_.span(), scalar_.data(), cub_workspace_, stream));
             } else {
                 require(cub_reference::compact(in_.span(), flags_.data(), out_.data(),
                                                scalar_.data(), cub_workspace_, stream));
@@ -102,8 +111,10 @@ private:
 class CpuValues final : public Operation {
 public:
     explicit CpuValues(const OperationConfig& config)
-        : operation_(config.operation), in_(random_values<u32>(config.n, 15)),
-          flags_(random_flags(config.n)), out_(config.n) {}
+        : operation_(config.operation),
+          in_(random_values<u32>(config.n, 15)),
+          flags_(random_flags(config.n)),
+          out_(config.n) {}
     bool on_device() const override { return false; }
     u32 result() const override { return out_.back(); }
     void run(cudaStream_t) override {
@@ -138,11 +149,18 @@ template <class Key>
 class DeviceSort final : public Operation {
 public:
     DeviceSort(const OperationConfig& config, u32 key_bits, bool use_cub)
-        : n_(config.n), key_bits_(key_bits), use_cub_(use_cub),
+        : n_(config.n),
+          key_bits_(key_bits),
+          use_cub_(use_cub),
           in_(to_device(random_values<Key>(config.n, key_mask<Key>(key_bits)))),
-          keys_(n_), spare_keys_(n_), values_(n_), spare_values_(n_), workspace_(n_, key_bits)
+          keys_(n_),
+          spare_keys_(n_),
+          values_(n_),
+          spare_values_(n_),
+          workspace_(n_, key_bits)
 #ifdef HAVE_CUB_REFERENCE
-          , cub_workspace_(cub_reference::bytes_for(n_))
+          ,
+          cub_workspace_(cub_reference::bytes_for(n_))
 #endif
     {
         detail::require_cuda(cudaMemset(values_.data(), 0, n_ * sizeof(u32)), "clear");
@@ -153,7 +171,8 @@ public:
         detail::require_cuda(cudaMemcpyAsync(keys_.data(), in_.data(), n_ * sizeof(Key),
                                              cudaMemcpyDeviceToDevice, stream),
                              "copy the keys");
-        SortPairs<Key> pairs{keys_.span(), spare_keys_.span(), values_.span(), spare_values_.span()};
+        SortPairs<Key> pairs{keys_.span(), spare_keys_.span(), values_.span(),
+                             spare_values_.span()};
 #ifdef HAVE_CUB_REFERENCE
         if (use_cub_) {
             require(cub_reference::radix_sort(pairs, key_bits_, cub_workspace_, stream));
@@ -197,17 +216,23 @@ template <class Filter>
 class DeviceVoxel final : public Operation {
 public:
     DeviceVoxel(const OperationConfig& config, const std::vector<Point4>& points)
-        : config_(config), n_(static_cast<u32>(points.size())), device_points_(to_device(points)),
-          host_points_(n_), host_centroids_(n_), host_counts_(n_), filter_({n_, n_}) {
+        : config_(config),
+          n_(static_cast<u32>(points.size())),
+          device_points_(to_device(points)),
+          host_points_(n_),
+          host_centroids_(n_),
+          host_counts_(n_),
+          filter_({n_, n_}) {
         std::copy(points.begin(), points.end(), host_points_.data());
     }
     bool on_device() const override { return true; }
     u32 result() const override { return stats_.voxels; }
     void run(cudaStream_t stream) override {
         if (config_.transfers) {
-            detail::require_cuda(cudaMemcpyAsync(device_points_.data(), host_points_.data(),
-                                                 n_ * sizeof(Point4), cudaMemcpyHostToDevice, stream),
-                                 "upload");
+            detail::require_cuda(
+                cudaMemcpyAsync(device_points_.data(), host_points_.data(), n_ * sizeof(Point4),
+                                cudaMemcpyHostToDevice, stream),
+                "upload");
         }
         require(filter_.run(device_points_.span(), config_.voxel, stream, stats_));
         if (config_.transfers) {
@@ -215,10 +240,10 @@ public:
                 cudaMemcpyAsync(host_centroids_.data(), filter_.centroids().data,
                                 stats_.voxels * sizeof(Point4), cudaMemcpyDeviceToHost, stream),
                 "download");
-            detail::require_cuda(cudaMemcpyAsync(host_counts_.data(), filter_.counts().data,
-                                                 stats_.voxels * sizeof(u32),
-                                                 cudaMemcpyDeviceToHost, stream),
-                                 "download");
+            detail::require_cuda(
+                cudaMemcpyAsync(host_counts_.data(), filter_.counts().data,
+                                stats_.voxels * sizeof(u32), cudaMemcpyDeviceToHost, stream),
+                "download");
         }
     }
 

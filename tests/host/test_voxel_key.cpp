@@ -53,9 +53,9 @@ TEST_CASE("the range limit rejects a point and does not wrap it") {
 }
 
 TEST_CASE("NaN and infinity are not finite on each axis") {
-    for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
-                            std::numeric_limits<float>::infinity(),
-                            -std::numeric_limits<float>::infinity()}) {
+    for (const float bad :
+         {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+          -std::numeric_limits<float>::infinity()}) {
         CHECK(make_key({bad, 0, 0, 0}, {}).point_class == PointClass::kNonFinite);
         CHECK(make_key({0, bad, 0, 0}, {}).point_class == PointClass::kNonFinite);
         CHECK(make_key({0, 0, bad, 0}, {}).point_class == PointClass::kNonFinite);

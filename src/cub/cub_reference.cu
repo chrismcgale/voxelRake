@@ -41,8 +41,12 @@ std::size_t bytes_for(std::uint32_t n) {
     std::uint64_t* const p64 = nullptr;
     std::uint8_t* const p8 = nullptr;
     const std::size_t sizes[] = {
-        query([&](void* t, std::size_t& b) { return cub::DeviceScan::InclusiveSum(t, b, p32, p32, n); }),
-        query([&](void* t, std::size_t& b) { return cub::DeviceScan::ExclusiveSum(t, b, p32, p32, n); }),
+        query([&](void* t, std::size_t& b) {
+            return cub::DeviceScan::InclusiveSum(t, b, p32, p32, n);
+        }),
+        query([&](void* t, std::size_t& b) {
+            return cub::DeviceScan::ExclusiveSum(t, b, p32, p32, n);
+        }),
         query([&](void* t, std::size_t& b) { return cub::DeviceReduce::Sum(t, b, p32, p32, n); }),
         query([&](void* t, std::size_t& b) {
             return cub::DeviceSelect::Flagged(t, b, p32, p8, p32, p32, n);
@@ -65,14 +69,12 @@ std::size_t bytes_for(std::uint32_t n) {
 Status inclusive_scan(DeviceSpan<const std::uint32_t> in, std::uint32_t* out, const Workspace& w,
                       cudaStream_t stream) noexcept {
     std::size_t bytes = w.size();
-    return to_status(
-        cub::DeviceScan::InclusiveSum(w.data(), bytes, in.data, out, in.size, stream));
+    return to_status(cub::DeviceScan::InclusiveSum(w.data(), bytes, in.data, out, in.size, stream));
 }
 Status exclusive_scan(DeviceSpan<const std::uint32_t> in, std::uint32_t* out, const Workspace& w,
                       cudaStream_t stream) noexcept {
     std::size_t bytes = w.size();
-    return to_status(
-        cub::DeviceScan::ExclusiveSum(w.data(), bytes, in.data, out, in.size, stream));
+    return to_status(cub::DeviceScan::ExclusiveSum(w.data(), bytes, in.data, out, in.size, stream));
 }
 Status reduce_sum(DeviceSpan<const std::uint32_t> in, std::uint32_t* result, const Workspace& w,
                   cudaStream_t stream) noexcept {
@@ -82,8 +84,8 @@ Status reduce_sum(DeviceSpan<const std::uint32_t> in, std::uint32_t* result, con
 Status compact(DeviceSpan<const std::uint32_t> in, const std::uint8_t* flags, std::uint32_t* out,
                std::uint32_t* count, const Workspace& w, cudaStream_t stream) noexcept {
     std::size_t bytes = w.size();
-    return to_status(cub::DeviceSelect::Flagged(w.data(), bytes, in.data, flags, out, count, in.size,
-                                                stream));
+    return to_status(
+        cub::DeviceSelect::Flagged(w.data(), bytes, in.data, flags, out, count, in.size, stream));
 }
 
 template <class Key>
@@ -91,8 +93,8 @@ Status radix_sort(SortKeys<Key>& data, std::uint32_t key_bits, const Workspace& 
                   cudaStream_t stream) noexcept {
     std::size_t bytes = w.size();
     cub::DoubleBuffer<Key> keys(data.keys.data, data.spare_keys.data);
-    const cudaError_t error = cub::DeviceRadixSort::SortKeys(
-        w.data(), bytes, keys, data.keys.size, 0, static_cast<int>(key_bits), stream);
+    const cudaError_t error = cub::DeviceRadixSort::SortKeys(w.data(), bytes, keys, data.keys.size,
+                                                             0, static_cast<int>(key_bits), stream);
     if (keys.Current() != data.keys.data) {
         std::swap(data.keys, data.spare_keys);
     }
@@ -170,15 +172,15 @@ Status VoxelFilter::run(DeviceSpan<const Point4> points, const VoxelConfig& conf
     if (!status.ok()) {
         return status;
     }
-    const VoxelArrays out{offset_sums_.data(), centroids_.data(), counts_.data(), voxel_keys_.data(),
-                          limits_.max_voxels};
+    const VoxelArrays out{offset_sums_.data(), centroids_.data(), counts_.data(),
+                          voxel_keys_.data(), limits_.max_voxels};
     status = launch_voxel_means(points, config, sorted.keys.data, sorted.values.data,
                                 voxel_numbers_.data(), out, device_stats_.data(), stream);
     if (!status.ok()) {
         return status;
     }
-    status = finish_voxels(device_stats_.data(), host_stats_.data(), limits_.max_voxels, stream,
-                           stats);
+    status =
+        finish_voxels(device_stats_.data(), host_stats_.data(), limits_.max_voxels, stream, stats);
     voxels_ = std::min(stats.voxels, limits_.max_voxels);
     return status;
 }

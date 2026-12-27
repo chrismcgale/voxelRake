@@ -1,5 +1,6 @@
 #pragma once
-// Result type of the functions that run in the frame loop. Constructors throw; frame functions do not.
+// Result type of the functions that run in the frame loop. Constructors throw; frame functions do
+// not.
 #include <cstdint>
 
 namespace voxelrake {

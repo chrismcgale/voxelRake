@@ -96,7 +96,7 @@ Status launch_voxel_means(DeviceSpan<const Point4> points, const VoxelConfig& co
         points.data, points.size, config, sorted_keys, order, voxel_numbers, out, stats);
     if (most_voxels != 0) {
         centroid_kernel<<<blocks_for(most_voxels, kThreads), kThreads, 0, stream>>>(config, out,
-                                                                                  stats);
+                                                                                    stats);
     }
     return launch_status();
 }
@@ -160,8 +160,8 @@ Status VoxelFilter::run(DeviceSpan<const Point4> points, const VoxelConfig& conf
     if (!status.ok()) {
         return status;
     }
-    status = detail::launch_scan<true>(detail::VoxelHead{sorted.keys.data}, voxel_numbers_.data(), n,
-                                       scan_workspace_, stream);
+    status = detail::launch_scan<true>(detail::VoxelHead{sorted.keys.data}, voxel_numbers_.data(),
+                                       n, scan_workspace_, stream);
     if (!status.ok()) {
         return status;
     }

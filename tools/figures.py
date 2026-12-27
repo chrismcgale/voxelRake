@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draws the still figures of the README from docs/results/*.jsonl and from the demo program.
 
-    tools/figures.py                       all figures that need only docs/results
-    tools/figures.py --scan <file.bin>     also the figure of the leaf sizes
+tools/figures.py                       all figures that need only docs/results
+tools/figures.py --scan <file.bin>     also the figure of the leaf sizes
 """
 
 import argparse
@@ -15,8 +15,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import plot_style
 from matplotlib.patches import FancyBboxPatch
-from ply import positions, read_ply
 from plot_style import COLOUR, DARK_BLUE, GREY, LABEL, PAGE, RESULTS, ROOT, save
+from ply import positions, read_ply
 
 GRID_MS = 20.0  # period of the stalls
 
@@ -31,7 +31,9 @@ def pooled(rows: list[dict], case: str, column: str = "wall_samples_us") -> np.n
 
 
 def legend_above(fig: plt.Figure, handles: list, height: float = 1.0) -> None:
-    fig.legend(handles=handles, loc="lower center", ncols=len(handles), bbox_to_anchor=(0.5, height))
+    fig.legend(
+        handles=handles, loc="lower center", ncols=len(handles), bbox_to_anchor=(0.5, height)
+    )
 
 
 def pipeline() -> None:
@@ -44,7 +46,13 @@ def pipeline() -> None:
     def box(x: float, y: float, text: str, done: bool = False) -> None:
         style = {"fc": "#e8e8e8", "ls": "-"} if done else {"fc": "white", "ls": (0, (4, 2.5))}
         patch = FancyBboxPatch(
-            (x, y), width, height, boxstyle="round,pad=0,rounding_size=0.7", ec="black", lw=0.9, **style
+            (x, y),
+            width,
+            height,
+            boxstyle="round,pad=0,rounding_size=0.7",
+            ec="black",
+            lw=0.9,
+            **style,
         )
         ax.add_patch(patch)
         ax.text(x + width / 2, y + height / 2, text, ha="center", va="center", linespacing=1.15)
@@ -125,7 +133,9 @@ def scaling() -> None:
                 for impl in ("native", "cub")
             }
             values.append(m["native"] / m["cub"])
-        ratio.plot(sizes, values, color=COLOUR["native"], marker=marker, ms=3, mfc="white", label=operation)
+        ratio.plot(
+            sizes, values, color=COLOUR["native"], marker=marker, ms=3, mfc="white", label=operation
+        )
     ratio.axhline(1, color="black", lw=0.6, ls="--")
     ratio.axvline(211_000, color=GREY, lw=0.6, ls=":")
     ratio.set(title="(f) native time / CUB time", xscale="log", ylim=(0, None))
@@ -136,7 +146,15 @@ def scaling() -> None:
     for ax in axes[1]:
         ax.set_xlabel("number of elements")
     handles = [
-        plt.Line2D([], [], color=COLOUR[i], marker="o", ms=3, ls="--" if i == "cub" else "-", label=LABEL[i])
+        plt.Line2D(
+            [],
+            [],
+            color=COLOUR[i],
+            marker="o",
+            ms=3,
+            ls="--" if i == "cub" else "-",
+            label=LABEL[i],
+        )
         for i in ("native", "cub", "cpu")
     ]
     handles.append(plt.Line2D([], [], color=GREY, lw=0.6, ls=":", label="one LiDAR scan"))
@@ -147,14 +165,18 @@ def scaling() -> None:
 def latency() -> None:
     """What latency does a robot see at the sensor rate, compared with a tight loop?"""
     rows = load("latency")
-    fig, axes = plt.subplots(1, 2, figsize=(PAGE, 2.5), sharey=True, sharex=True, layout="constrained")
+    fig, axes = plt.subplots(
+        1, 2, figsize=(PAGE, 2.5), sharey=True, sharex=True, layout="constrained"
+    )
     for ax, mode, title in zip(
         axes, ("tight", "paced"), ("(a) tight loop", "(b) 10 Hz, as from a sensor"), strict=True
     ):
         for impl in ("cpu", "cub", "native"):
             samples = np.sort(pooled(rows, f"{mode}/{impl}")) / 1000
             above = 1 - np.arange(len(samples)) / len(samples)
-            ax.step(samples, above, where="post", color=COLOUR[impl], ls="--" if impl == "cub" else "-")
+            ax.step(
+                samples, above, where="post", color=COLOUR[impl], ls="--" if impl == "cub" else "-"
+            )
         ax.axhline(0.01, color=GREY, lw=0.6, ls=":")
         ax.set(xscale="log", yscale="log", title=title, xlabel="latency $t$ [ms]", ylim=(3e-4, 1.1))
         ax.set_xticks([0.2, 0.5, 1, 2, 5, 10, 20], ["0.2", "0.5", "1", "2", "5", "10", "20"])
@@ -185,7 +207,10 @@ def stalls() -> None:
     end = (end_phase - centre + GRID_MS / 2) % GRID_MS - GRID_MS / 2
     axes[0].hlines(start / 1000, end - length, end, color=COLOUR["native"], lw=0.5)
     axes[0].set(
-        xlim=(-10, 10), xlabel="time modulo 20 ms [ms]", ylabel="time in the run [s]", title="(a) each stall"
+        xlim=(-10, 10),
+        xlabel="time modulo 20 ms [ms]",
+        ylabel="time in the run [s]",
+        title="(a) each stall",
     )
 
     # (b) Probability of a stall against the pause before the run.
@@ -242,7 +267,9 @@ def leaf_sizes(scan: Path, demo: Path) -> None:
             if not clouds:
                 clouds.append(("raw", read_ply(Path(f"{prefix}_points.ply"))))
             clouds.append((leaf, read_ply(Path(f"{prefix}_voxels.ply"))))
-    fig, axes = plt.subplots(1, 4, figsize=(PAGE, 2.35), sharex=True, sharey=True, layout="constrained")
+    fig, axes = plt.subplots(
+        1, 4, figsize=(PAGE, 2.35), sharex=True, sharey=True, layout="constrained"
+    )
     for ax, letter, (leaf, vertices) in zip(axes, "abcd", clouds, strict=True):
         p = positions(vertices)
         inside = (np.abs(p[:, 0] - VIEW[0]) < VIEW[2]) & (np.abs(p[:, 1] - VIEW[1]) < VIEW[2])
@@ -258,14 +285,18 @@ def leaf_sizes(scan: Path, demo: Path) -> None:
 
 
 VIEW = (-17.0, 4.0, 6.0)  # centre x, centre y and half width of the view [m]
-HEIGHT_MAP = plt.matplotlib.colors.LinearSegmentedColormap.from_list("height", ["#9ecae1", DARK_BLUE])
+HEIGHT_MAP = plt.matplotlib.colors.LinearSegmentedColormap.from_list(
+    "height", ["#9ecae1", DARK_BLUE]
+)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scan", type=Path)
     parser.add_argument("--demo", type=Path, default=ROOT / "build/release/demo/demo")
-    parser.add_argument("--only", choices=("pipeline", "scaling", "latency", "stalls", "leaf_sizes"))
+    parser.add_argument(
+        "--only", choices=("pipeline", "scaling", "latency", "stalls", "leaf_sizes")
+    )
     args = parser.parse_args()
     plot_style.apply()
     figures = {"pipeline": pipeline, "scaling": scaling, "latency": latency, "stalls": stalls}

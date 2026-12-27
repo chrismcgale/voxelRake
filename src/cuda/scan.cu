@@ -104,9 +104,8 @@ Status compact(DeviceSpan<const T> in, const std::uint8_t* flags, DeviceSpan<T> 
         error != cudaSuccess) {
         return Status::device(error);
     }
-    detail::compact_kernel<<<tiles, detail::kThreads, 0, stream>>>(in.data, flags, out.data,
-                                                                  device_count, n,
-                                                                  workspace.states());
+    detail::compact_kernel<<<tiles, detail::kThreads, 0, stream>>>(
+        in.data, flags, out.data, device_count, n, workspace.states());
     return detail::launch_status();
 }
 

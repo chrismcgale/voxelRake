@@ -4,7 +4,7 @@
     tools/measure.py scaling   native, CUB and CPU against the input size (approximately 5 min)
     tools/measure.py latency   the voxel filter in a tight loop and at 10 Hz (approximately 15 min)
     tools/measure.py tail      one changed condition at a time, at 10 Hz (approximately 25 min)
-    tools/measure.py stalls    very small kernels after pauses of random length (approximately 15 min)
+    tools/measure.py stalls    small kernels after pauses of random length (approximately 15 min)
 
 Each case runs in 5 separate processes. The order of all processes is random, so a slow change of
 the machine (temperature, other jobs) cannot act on one case only. The seed of the order is fixed.
@@ -87,7 +87,9 @@ def tail_cases() -> list[dict]:
 
 def stall_cases() -> list[dict]:
     """Very small kernels at random times. The second value is the mean pause in microseconds."""
-    return [{"case": f"pause={p}us", "args": ["40", str(p), "800"]} for p in (100, 1000, 4000, 20000)]
+    return [
+        {"case": f"pause={p}us", "args": ["40", str(p), "800"]} for p in (100, 1000, 4000, 20000)
+    ]
 
 
 def run_case(program: Path, case: dict) -> dict:

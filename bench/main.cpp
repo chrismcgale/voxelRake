@@ -42,11 +42,11 @@ struct Options {
     double jitter_ms = 0;        // adds a uniform random delay from 0 to this value to each frame
     std::uint32_t warmup = 100;  // runs in the same load mode, not in the result
     std::uint32_t runs = 400;
-    std::string wait = "spin";   // how the CUDA driver waits: spin, yield or block
-    std::string gap = "sleep";   // what the host does between two frames: sleep or spin
-    double keepalive_ms = 0;     // > 0: start a very small kernel at this interval in the gap
-    bool probe = false;          // read the GPU state before and after each run
-    bool samples = false;        // write each time, not only the percentiles
+    std::string wait = "spin";  // how the CUDA driver waits: spin, yield or block
+    std::string gap = "sleep";  // what the host does between two frames: sleep or spin
+    double keepalive_ms = 0;    // > 0: start a very small kernel at this interval in the gap
+    bool probe = false;         // read the GPU state before and after each run
+    bool samples = false;       // write each time, not only the percentiles
 };
 
 struct Sample {
@@ -136,7 +136,8 @@ class KeepAlive {
 public:
     KeepAlive() : value_(1), workspace_(1) {}
     void run() const {
-        const Status status = inclusive_scan(value_.span(), value_.span(), workspace_, stream_.get());
+        const Status status =
+            inclusive_scan(value_.span(), value_.span(), workspace_, stream_.get());
         if (!status.ok()) {
             throw std::runtime_error("the keep-alive kernel failed");
         }
@@ -187,7 +188,8 @@ std::vector<Sample> measure(Operation& operation, const Options& options, const 
     for (std::uint32_t i = 0; i < options.warmup + options.runs; ++i) {
         if (options.period_ms > 0) {
             const std::chrono::duration<double, std::milli> delay(jitter(random));
-            wait_until(next + std::chrono::duration_cast<Clock::duration>(delay), options, keepalive);
+            wait_until(next + std::chrono::duration_cast<Clock::duration>(delay), options,
+                       keepalive);
             next += period;
         }
         Sample sample{};
@@ -203,7 +205,8 @@ std::vector<Sample> measure(Operation& operation, const Options& options, const 
             cudaEventRecord(begin, stream.get());
             operation.run(stream.get());
             cudaEventRecord(end, stream.get());
-            sample.launch_us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+            sample.launch_us =
+                std::chrono::duration<double, std::micro>(Clock::now() - start).count();
             stream.wait();
         } else {
             operation.run(nullptr);
@@ -214,7 +217,8 @@ std::vector<Sample> measure(Operation& operation, const Options& options, const 
         }
         if (operation.on_device()) {
             float milliseconds = 0;
-            detail::require_cuda(cudaEventElapsedTime(&milliseconds, begin, end), "read the events");
+            detail::require_cuda(cudaEventElapsedTime(&milliseconds, begin, end),
+                                 "read the events");
             sample.gpu_us = 1000.0 * milliseconds;
         }
         if (i >= options.warmup) {
@@ -292,9 +296,10 @@ void run(const Options& options) {
             << ",\"voxels\":" << operation->result()
             << ",\"transfers\":" << (op.transfers ? "true" : "false");
     }
-    out << ",\"period_ms\":" << options.period_ms << ",\"jitter_ms\":" << options.jitter_ms << ",\"warmup\":" << options.warmup
-        << ",\"runs\":" << options.runs << ",\"wait\":\"" << options.wait << "\",\"gap\":\""
-        << options.gap << "\",\"keepalive_ms\":" << options.keepalive_ms
+    out << ",\"period_ms\":" << options.period_ms << ",\"jitter_ms\":" << options.jitter_ms
+        << ",\"warmup\":" << options.warmup << ",\"runs\":" << options.runs << ",\"wait\":\""
+        << options.wait << "\",\"gap\":\"" << options.gap
+        << "\",\"keepalive_ms\":" << options.keepalive_ms
         << ",\"wall_us\":" << summary_json(column(samples, &Sample::wall_us));
     if (operation->on_device()) {
         out << ",\"gpu_us\":" << summary_json(column(samples, &Sample::gpu_us));

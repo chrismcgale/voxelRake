@@ -30,7 +30,8 @@ struct DeviceSpan {
 
 namespace detail {
 
-// Total number of allocations by this library. A test uses it to show that a frame allocates nothing.
+// Total number of allocations by this library. A test uses it to show that a frame allocates
+// nothing.
 std::uint64_t allocation_count();
 void* allocate_device(std::size_t bytes);
 void* allocate_pinned(std::size_t bytes);
@@ -69,7 +70,8 @@ public:
     Buffer(const Buffer&) = delete;
     Buffer& operator=(const Buffer&) = delete;
     Buffer(Buffer&& other) noexcept
-        : data_(std::exchange(other.data_, nullptr)), capacity_(std::exchange(other.capacity_, 0)) {}
+        : data_(std::exchange(other.data_, nullptr)),
+          capacity_(std::exchange(other.capacity_, 0)) {}
     Buffer& operator=(Buffer&& other) noexcept {
         std::swap(data_, other.data_);
         std::swap(capacity_, other.capacity_);

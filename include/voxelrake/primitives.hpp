@@ -11,7 +11,8 @@
 //                     with Decoupled Look-back", NVIDIA NVR-2016-002.
 //   radix sort:       Adinets and Merrill, "Onesweep: A Faster Least Significant Digit Radix Sort
 //                     for GPUs", arXiv:2206.01784.
-//   terms and block-level scans: Kirk, Hwu and El Hajj, "Programming Massively Parallel Processors".
+//   terms and block-level scans: Kirk, Hwu and El Hajj, "Programming Massively Parallel
+//   Processors".
 #include <cstdint>
 
 #include "voxelrake/buffer.hpp"

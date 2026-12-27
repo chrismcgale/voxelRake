@@ -1,6 +1,6 @@
 #pragma once
-// The same operations through CUB from the CUDA toolkit. This is a second oracle for the tests and a
-// baseline for the benchmark. The library does not use it.
+// The same operations through CUB from the CUDA toolkit. This is a second oracle for the tests and
+// a baseline for the benchmark. The library does not use it.
 #include "voxelrake/voxel_filter.hpp"
 
 namespace voxelrake::cub_reference {

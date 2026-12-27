@@ -33,6 +33,13 @@ jobs:
       - run: cmake --build --preset ${{ matrix.preset }}
       - run: ctest --preset ${{ matrix.preset }}
 
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx run ruff check tools
+      - run: pipx run ruff format --check tools
+
   # Compiles all kernels for all supported architectures. The runner has no GPU, so this job runs no
   # kernel. Run the GPU tests on a machine with a GPU: ctest --preset release
   compile-kernels:

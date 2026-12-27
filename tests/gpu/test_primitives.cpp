@@ -23,8 +23,8 @@ namespace {
 
 // 4096: tile of the scan, the reduction and the 32-bit sort. 3072: tile of the 64-bit sort.
 // 4096 * 4096 + 1: the reduction needs a third level.
-const std::vector<u32> kSizes{0,    1,    2,    31,   32,   33,    255,   256,    257,
-                              3071, 3072, 3073, 4095, 4096, 4097,  6144,  6145,   8191,
+const std::vector<u32> kSizes{0,    1,    2,     31,    32,    33,     255,      256,    257,
+                              3071, 3072, 3073,  4095,  4096,  4097,   6144,     6145,   8191,
                               8192, 8193, 12289, 65535, 65537, 211000, 1U << 20, 1234567};
 
 template <class T>
@@ -145,7 +145,8 @@ TEST_CASE("reductions agree with the standard library") {
         const auto device_wide = to_device(wide);
         const DeviceBuffer<u32> narrow_sum(1);
         const DeviceBuffer<u64> wide_sum(1);
-        REQUIRE(reduce_sum<u32>(device_narrow.span(), narrow_sum.data(), workspace, stream.get()).ok());
+        REQUIRE(
+            reduce_sum<u32>(device_narrow.span(), narrow_sum.data(), workspace, stream.get()).ok());
         REQUIRE(reduce_sum<u64>(device_wide.span(), wide_sum.data(), workspace, stream.get()).ok());
         stream.wait();
         CHECK(to_host(narrow_sum.span())[0] == std::reduce(narrow.begin(), narrow.end(), 0U));
@@ -167,7 +168,8 @@ TEST_CASE("reductions agree with the standard library") {
         const DeviceBuffer<float> extremes(2);
         REQUIRE(reduce_min(device_values.span(), extremes.data(), workspace, stream.get()).ok());
         stream.wait();
-        REQUIRE(reduce_max(device_values.span(), extremes.data() + 1, workspace, stream.get()).ok());
+        REQUIRE(
+            reduce_max(device_values.span(), extremes.data() + 1, workspace, stream.get()).ok());
         stream.wait();
         CHECK(to_host(extremes.span()) == std::vector<float>{low, high});
     }
@@ -276,9 +278,8 @@ TEST_CASE("primitives report a small buffer or a bad argument") {
     CHECK(is_capacity(inclusive_scan(a.span(), b.span(), scan_50, stream.get()), 100));
     CHECK(is_capacity(inclusive_scan(a.span(), b.first(99), scan_100, stream.get()), 100));
     CHECK(is_capacity(reduce_sum<u32>(a.span(), b.data(), reduce_50, stream.get()), 100));
-    CHECK(is_capacity(compact<u32>(a.span(), flags.data(), b.first(99), b.data(), scan_100,
-                                   stream.get()),
-                      100));
+    CHECK(is_capacity(
+        compact<u32>(a.span(), flags.data(), b.first(99), b.data(), scan_100, stream.get()), 100));
     SortKeys<u32> keys{a.span(), b.span()};
     CHECK(is_capacity(radix_sort(keys, 32, sort_50, stream.get()), 100));
     keys.spare_keys = b.first(99);

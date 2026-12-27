@@ -53,7 +53,8 @@ std::vector<Box> make_scene(std::mt19937_64& random) {
     for (int i = -6; i <= 6; ++i) {
         const float x = 11.0F * static_cast<float>(i) + jitter(random);
         const float side = i % 2 == 0 ? 6.5F : -7.5F;
-        const Box car{{x + 2, side - 0.9F, kGround + 0.2F}, {x + 6.4F, side + 0.9F, kGround + 1.6F}};
+        const Box car{{x + 2, side - 0.9F, kGround + 0.2F},
+                      {x + 6.4F, side + 0.9F, kGround + 1.6F}};
         const Box pole{{x, 9.0F, kGround}, {x + 0.25F, 9.25F, 5.0F}};
         scene.push_back(car);
         scene.push_back(pole);
@@ -77,8 +78,7 @@ std::vector<Point4> make_synthetic_scan(const SyntheticScanConfig& config) {
         const float azimuth = 360.0F * kRadians * static_cast<float>(a) / steps;
         for (std::uint32_t b = 0; b < config.beams; ++b) {
             // Elevation from -25 to +15 degrees, the 40 degree field of view of the sensor.
-            const float elevation =
-                (-25.0F + 40.0F * static_cast<float>(b) / last_beam) * kRadians;
+            const float elevation = (-25.0F + 40.0F * static_cast<float>(b) / last_beam) * kRadians;
             const Vec3 d{std::cos(elevation) * std::cos(azimuth),
                          std::cos(elevation) * std::sin(azimuth), std::sin(elevation)};
             float range = d.z < 0.0F ? -kSensorHeight / d.z : kNoHit;

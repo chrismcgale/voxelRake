@@ -1,7 +1,7 @@
 #pragma once
-// Reader for one Boreas LiDAR scan: little-endian float32 records [x, y, z, intensity, laser, time].
-// Format: https://github.com/utiasASRL/pyboreas/blob/master/DATA_REFERENCE.md
-// The file is untrusted input. The reader checks its size before it allocates memory.
+// Reader for one Boreas LiDAR scan: little-endian float32 records [x, y, z, intensity, laser,
+// time]. Format: https://github.com/utiasASRL/pyboreas/blob/master/DATA_REFERENCE.md The file is
+// untrusted input. The reader checks its size before it allocates memory.
 #include <cstdint>
 #include <filesystem>
 #include <vector>
