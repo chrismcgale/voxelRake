@@ -67,6 +67,29 @@ TEST_CASE("the CPU filter gives the same bits for each input order") {
     }
 }
 
+TEST_CASE("the CPU radix sort agrees with std::stable_sort") {
+    std::mt19937_64 random(4);
+    for (const std::uint32_t n : {0U, 1U, 2U, 257U, 20000U}) {
+        for (const std::uint32_t bits : {1U, 8U, 13U, 40U, 64U}) {
+            std::vector<cpu::KeyValue<std::uint64_t>> data(n);
+            for (std::uint32_t i = 0; i < n; ++i) {
+                data[i] = {random(), i};
+            }
+            auto expected = data;
+            const std::uint64_t mask = ~std::uint64_t{0} >> (64 - bits);
+            std::stable_sort(expected.begin(), expected.end(), [&](const auto& a, const auto& b) {
+                return (a.key & mask) < (b.key & mask);
+            });
+            std::vector<cpu::KeyValue<std::uint64_t>> spare;
+            cpu::radix_sort(data, spare, bits);
+            CHECK(std::equal(data.begin(), data.end(), expected.begin(), expected.end(),
+                             [](const auto& a, const auto& b) {
+                                 return a.key == b.key && a.value == b.value;
+                             }));
+        }
+    }
+}
+
 TEST_CASE("the CPU filter rejects a bad configuration") {
     cpu::VoxelFilter filter;
     cpu::VoxelCloud cloud;

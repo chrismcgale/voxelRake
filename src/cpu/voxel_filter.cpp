@@ -1,5 +1,3 @@
-#include <algorithm>
-
 #include "voxelrake/cpu_voxel_filter.hpp"
 
 namespace voxelrake::cpu {
@@ -26,9 +24,7 @@ Status VoxelFilter::run(std::span<const Point4> points, const VoxelConfig& confi
             entries_.push_back({keyed.key, i});
         }
     }
-    // The order inside a voxel has no effect on an integer sum, so the sort need not be stable.
-    std::sort(entries_.begin(), entries_.end(),
-              [](const Entry& a, const Entry& b) { return a.key < b.key; });
+    radix_sort(entries_, spare_, 3 * config.axis_bits);
 
     for (std::size_t first = 0; first < entries_.size();) {
         const std::uint64_t key = entries_[first].key;
@@ -38,7 +34,7 @@ Status VoxelFilter::run(std::span<const Point4> points, const VoxelConfig& confi
         std::int64_t sum_z = 0;
         std::size_t last = first;
         for (; last < entries_.size() && entries_[last].key == key; ++last) {
-            const Point4& p = points[entries_[last].index];
+            const Point4& p = points[entries_[last].value];
             sum_x += fixed_offset(p.x, config.leaf, cell.x);
             sum_y += fixed_offset(p.y, config.leaf, cell.y);
             sum_z += fixed_offset(p.z, config.leaf, cell.z);

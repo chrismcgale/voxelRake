@@ -156,8 +156,8 @@ __global__ void sort_pass_kernel(const Key* keys_in, const std::uint32_t* values
         warp_counts[w][t] = static_cast<std::uint16_t>(tile_count);
         tile_count += count;
     }
-    const std::uint32_t empty = t == mask ? kTile - valid : 0;
-    const std::uint32_t before = digit_look_back(states, tile, t, tile_count - empty);
+    // Only the last tile has empty slots, and no tile reads the count of the last tile.
+    const std::uint32_t before = digit_look_back(states, tile, t, tile_count);
     const std::uint32_t first = block_exclusive_sum(tile_count, warp_totals).before;
     digit_first[t] = first;
     digit_shift[t] = digit_starts[t] + before - first;  // can wrap; the sum below is correct

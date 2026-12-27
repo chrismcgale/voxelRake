@@ -4,6 +4,7 @@
 #include <span>
 #include <vector>
 
+#include "voxelrake/cpu_radix_sort.hpp"
 #include "voxelrake/status.hpp"
 #include "voxelrake/voxel_key.hpp"
 
@@ -23,11 +24,8 @@ public:
     Status run(std::span<const Point4> points, const VoxelConfig& config, VoxelCloud& out);
 
 private:
-    struct Entry {
-        std::uint64_t key;
-        std::uint32_t index;
-    };
-    std::vector<Entry> entries_;
+    std::vector<KeyValue<std::uint64_t>> entries_;  // key and point index
+    std::vector<KeyValue<std::uint64_t>> spare_;
 };
 
 }  // namespace voxelrake::cpu
