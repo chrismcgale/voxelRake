@@ -4,6 +4,10 @@
 //   wall_us  steady_clock around the launch and the wait for the stream
 //   gpu_us   between two CUDA events on the stream, before and after the work. The first event gets
 //            its time when the GPU starts to process the stream, so this excludes the wake-up.
+// With --samples, each run also has:
+//   start_ms   start of the run, from the start of the first run after the warm-up
+//   launch_us  part of wall_us in which the host launches the work. The voxel filter waits for its
+//              count before it returns, so its launch_us contains that wait.
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -12,6 +16,7 @@
 #include <exception>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -34,6 +39,7 @@ struct Options {
     OperationConfig operation{.operation = "voxel", .implementation = "native"};
     std::string scan;
     double period_ms = 0;        // 0: tight loop
+    double jitter_ms = 0;        // adds a uniform random delay from 0 to this value to each frame
     std::uint32_t warmup = 100;  // runs in the same load mode, not in the result
     std::uint32_t runs = 400;
     std::string wait = "spin";   // how the CUDA driver waits: spin, yield or block
@@ -46,6 +52,8 @@ struct Options {
 struct Sample {
     double wall_us;
     double gpu_us;
+    double start_ms;
+    double launch_us;
     GpuState before, after;
 };
 
@@ -64,6 +72,7 @@ constexpr const char* kUsage =
     "      [--n N] [--key-bits B]                       input of the primitives\n"
     "      [--scan file.bin] [--leaf M] [--axis-bits B] [--transfers]   voxel only\n"
     "      [--period-ms P]      0 for a tight loop (default), 100 for a 10 Hz sensor\n"
+    "      [--jitter-ms J]      random phase of each frame, to avoid aliasing with the driver\n"
     "      [--warmup N] [--runs N] [--samples] [--probe]\n"
     "      [--wait spin|yield|block] [--gap sleep|spin] [--keepalive-ms K]\n";
 
@@ -95,6 +104,8 @@ Options parse_options(int argc, char** argv) {
             o.operation.transfers = true;
         } else if (name == "--period-ms") {
             o.period_ms = parse_number<double>(value());
+        } else if (name == "--jitter-ms") {
+            o.jitter_ms = parse_number<double>(value());
         } else if (name == "--warmup") {
             o.warmup = parse_number<std::uint32_t>(value());
         } else if (name == "--runs") {
@@ -170,9 +181,13 @@ std::vector<Sample> measure(Operation& operation, const Options& options, const 
     const auto period = std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double, std::milli>(options.period_ms));
     Clock::time_point next = Clock::now() + period;
+    Clock::time_point first_start = next;
+    std::mt19937_64 random(1);
+    std::uniform_real_distribution<double> jitter(0.0, options.jitter_ms);
     for (std::uint32_t i = 0; i < options.warmup + options.runs; ++i) {
         if (options.period_ms > 0) {
-            wait_until(next, options, keepalive);
+            const std::chrono::duration<double, std::milli> delay(jitter(random));
+            wait_until(next + std::chrono::duration_cast<Clock::duration>(delay), options, keepalive);
             next += period;
         }
         Sample sample{};
@@ -180,10 +195,15 @@ std::vector<Sample> measure(Operation& operation, const Options& options, const 
             sample.before = machine.gpu_state();
         }
         const auto start = Clock::now();
+        if (i == options.warmup) {
+            first_start = start;
+        }
+        sample.start_ms = std::chrono::duration<double, std::milli>(start - first_start).count();
         if (operation.on_device()) {
             cudaEventRecord(begin, stream.get());
             operation.run(stream.get());
             cudaEventRecord(end, stream.get());
+            sample.launch_us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
             stream.wait();
         } else {
             operation.run(nullptr);
@@ -272,7 +292,7 @@ void run(const Options& options) {
             << ",\"voxels\":" << operation->result()
             << ",\"transfers\":" << (op.transfers ? "true" : "false");
     }
-    out << ",\"period_ms\":" << options.period_ms << ",\"warmup\":" << options.warmup
+    out << ",\"period_ms\":" << options.period_ms << ",\"jitter_ms\":" << options.jitter_ms << ",\"warmup\":" << options.warmup
         << ",\"runs\":" << options.runs << ",\"wait\":\"" << options.wait << "\",\"gap\":\""
         << options.gap << "\",\"keepalive_ms\":" << options.keepalive_ms
         << ",\"wall_us\":" << summary_json(column(samples, &Sample::wall_us));
@@ -282,10 +302,14 @@ void run(const Options& options) {
     out << ",\"machine\":" << machine.static_json() << ",\"load\":" << load
         << ",\"gpu_before\":" << to_json(state_before) << ",\"gpu_after\":" << to_json(state_after);
     if (options.samples) {
-        out << ",\"wall_samples_us\":";
-        write_array(out, samples, [&](const Sample& s) { out << s.wall_us; });
-        out << ",\"gpu_samples_us\":";
-        write_array(out, samples, [&](const Sample& s) { out << s.gpu_us; });
+        const auto write_column = [&](const char* name, double Sample::* field) {
+            out << ",\"" << name << "\":";
+            write_array(out, samples, [&](const Sample& s) { out << s.*field; });
+        };
+        write_column("wall_samples_us", &Sample::wall_us);
+        write_column("gpu_samples_us", &Sample::gpu_us);
+        write_column("launch_samples_us", &Sample::launch_us);
+        write_column("start_samples_ms", &Sample::start_ms);
     }
     if (options.probe) {
         out << ",\"probe_before\":";

@@ -1,0 +1,48 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Builds and runs the CPU reference, the readers and their tests. No CUDA.
+  host-tests:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {compiler: g++-14, preset: host}
+          - {compiler: g++-14, preset: host-sanitize}
+          - {compiler: clang++-18, preset: host}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+      - name: Build Catch2
+        run: |
+          git clone --depth 1 --branch v3.7.1 https://github.com/catchorg/Catch2.git /tmp/catch2
+          cmake -S /tmp/catch2 -B /tmp/catch2/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_CXX_STANDARD=20 -DBUILD_TESTING=OFF
+          sudo cmake --build /tmp/catch2/build --target install
+      - run: cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_CXX_FLAGS_INIT=-Werror
+      - run: cmake --build --preset ${{ matrix.preset }}
+      - run: ctest --preset ${{ matrix.preset }}
+
+  # Compiles all kernels for all supported architectures. The runner has no GPU, so this job runs no
+  # kernel. Run the GPU tests on a machine with a GPU: ctest --preset release
+  compile-kernels:
+    runs-on: ubuntu-24.04
+    container: nvidia/cuda:13.5.1-devel-ubuntu24.04
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates cmake git ninja-build
+      - uses: actions/checkout@v4
+      - run: cmake --preset all-archs -DVR_TESTS=OFF
+      - run: cmake --build --preset all-archs
