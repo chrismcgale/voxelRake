@@ -12,6 +12,7 @@ needs no display and no GPU.
 import argparse
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib
@@ -43,9 +44,17 @@ def height_colour(z: np.ndarray) -> np.ndarray:
 
 
 class Camera:
-    """Pinhole camera that looks at a fixed point near the sensor."""
+    """Pinhole camera that looks at a fixed point, by default near the sensor."""
 
-    def __init__(self, azimuth: float, elevation: float = 0.50, distance: float = 46.0):
+    def __init__(
+        self,
+        azimuth: float,
+        elevation: float = 0.50,
+        distance: float = 46.0,
+        target: tuple[float, float, float] = (0.0, 0.0, -1.0),
+        size: tuple[int, int] = (WIDTH, HEIGHT),
+        focal: float = 1.15 * WIDTH,
+    ):
         forward = -np.array(
             [
                 np.cos(elevation) * np.cos(azimuth),
@@ -53,19 +62,20 @@ class Camera:
                 np.sin(elevation),
             ]
         )
-        self.position = np.array([0.0, 0.0, -1.0]) - distance * forward
+        self.position = np.array(target) - distance * forward
         right = np.cross(forward, [0, 0, 1.0])
         self.right = right / np.linalg.norm(right)
         self.up = np.cross(self.right, forward)
         self.forward = forward
-        self.focal = 1.15 * WIDTH * OVERSAMPLE
+        self.width, self.height = size[0] * OVERSAMPLE, size[1] * OVERSAMPLE
+        self.focal = focal * OVERSAMPLE
 
     def project(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         relative = points - self.position
         depth = relative @ self.forward
         scale = self.focal / np.maximum(depth, 0.1)
-        x = WIDTH * OVERSAMPLE / 2 + scale * (relative @ self.right)
-        y = HEIGHT * OVERSAMPLE / 2 - scale * (relative @ self.up)
+        x = self.width / 2 + scale * (relative @ self.right)
+        y = self.height / 2 - scale * (relative @ self.up)
         return np.stack([x, y], axis=-1), depth
 
 
@@ -110,6 +120,31 @@ def draw_cubes(
             draw.polygon(polygon, fill=tuple(shaded[name][i]))
 
 
+@dataclass
+class Scene:
+    """One scan and its voxels, as the demo program wrote them."""
+
+    points: np.ndarray
+    centroids: np.ndarray
+    owner: np.ndarray  # the voxel of each point
+    centres: np.ndarray  # the centre of each voxel cell
+
+
+def load_scene(program: Path, scan: Path | None) -> Scene:
+    with tempfile.TemporaryDirectory() as folder:
+        raw, voxels = run_demo(program, scan, Path(folder))
+    points, centroids = positions(raw), positions(voxels)
+    cells = np.stack([voxels["cx"], voxels["cy"], voxels["cz"]], axis=1)
+
+    # Find the voxel of each point with the rule of the library. Each point must have a voxel.
+    lookup = {tuple(c): i for i, c in enumerate(cells.tolist())}
+    point_cells = np.floor(points / np.float32(LEAF)).astype(np.int32)
+    owner = np.array([lookup[tuple(c)] for c in point_cells.tolist()])
+    if not np.array_equal(np.bincount(owner, minlength=len(cells)), voxels["count"]):
+        raise SystemExit("the voxel counts do not agree with the points")
+    return Scene(points, centroids, owner, (cells + 0.5) * LEAF)
+
+
 def smooth(t: float) -> float:
     t = min(max(t, 0.0), 1.0)
     return t * t * (3 - 2 * t)
@@ -120,6 +155,43 @@ def timeline(seconds: float) -> float:
     if seconds < 5.5:
         return smooth((seconds - 1.8) / 1.7)
     return 1.0 - smooth((seconds - 6.8) / 1.0)
+
+
+def draw_scene(scene: Scene, camera: Camera, blend: float, middle=(0.0, 0.0)) -> Image.Image:
+    """The part of the scene near `middle`, between raw points (blend 0) and voxels (blend 1)."""
+    near = np.linalg.norm(scene.points[:, :2] - middle, axis=1) < RADIUS
+    near_voxels = np.linalg.norm(scene.centroids[:, :2] - middle, axis=1) < RADIUS
+    canvas = np.full((camera.height, camera.width, 3), 255.0)
+    move = smooth(blend / 0.6)  # first the points go to the centroids, then the cubes grow
+    grow = smooth((blend - 0.45) / 0.55)
+    if grow < 1:
+        moved = scene.points + (scene.centroids[scene.owner] - scene.points) * move
+        draw_points(canvas, camera, moved[near], height_colour(scene.points[near, 2]), 1.0)
+    image = Image.fromarray(canvas.astype(np.uint8))
+    if grow > 0:
+        centres = scene.centres[near_voxels]
+        draw_cubes(image, camera, centres, LEAF * 0.92 * grow, height_colour(centres[:, 2]))
+    size = (camera.width // OVERSAMPLE, camera.height // OVERSAMPLE)
+    return image.resize(size, Image.Resampling.LANCZOS)
+
+
+def load_font(size: int = 22) -> ImageFont.FreeTypeFont:
+    font_file = Path(matplotlib.get_data_path()) / "fonts/ttf/STIXGeneral.ttf"
+    return ImageFont.truetype(str(font_file), size)
+
+
+def save_webp(frames: list[Image.Image], path: Path, fps: int, quality: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frames[0].save(
+        path,
+        save_all=True,
+        append_images=frames[1:],
+        duration=round(1000 / fps),
+        loop=0,
+        quality=quality,
+        method=6,
+    )
+    print(path, f"{path.stat().st_size / 1e6:.2f} MB")
 
 
 DURATION = 8.0
@@ -135,48 +207,20 @@ def main() -> None:
     parser.add_argument("--frame", type=float, help="write only the frame at this time [s], as PNG")
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory() as folder:
-        raw, voxels = run_demo(args.demo, args.scan, Path(folder))
-    points, centroids = positions(raw), positions(voxels)
-    cells = np.stack([voxels["cx"], voxels["cy"], voxels["cz"]], axis=1)
-
-    # Find the voxel of each point with the rule of the library. Each point must have a voxel.
-    lookup = {tuple(c): i for i, c in enumerate(cells.tolist())}
-    point_cells = np.floor(points / np.float32(LEAF)).astype(np.int32)
-    owner = np.array([lookup[tuple(c)] for c in point_cells.tolist()])
-    if not np.array_equal(np.bincount(owner, minlength=len(cells)), voxels["count"]):
-        raise SystemExit("the voxel counts do not agree with the points")
-
-    near = np.linalg.norm(points[:, :2], axis=1) < RADIUS
-    near_voxels = np.linalg.norm(centroids[:, :2], axis=1) < RADIUS
-    centres = (cells + 0.5) * LEAF
-    point_colour, voxel_colour = height_colour(points[:, 2]), height_colour(centres[:, 2])
-
-    font_file = Path(matplotlib.get_data_path()) / "fonts/ttf/STIXGeneral.ttf"
-    font = ImageFont.truetype(str(font_file), 22)
+    scene = load_scene(args.demo, args.scan)
+    font = load_font()
     name = "Synthetic scan" if args.synthetic else "Boreas scan"
 
     def render(seconds: float) -> Image.Image:
         blend = timeline(seconds)
         camera = Camera(-2.2 + 0.16 * np.sin(2 * np.pi * seconds / DURATION))
-        canvas = np.full((HEIGHT * OVERSAMPLE, WIDTH * OVERSAMPLE, 3), 255.0)
-        move = smooth(blend / 0.6)  # first the points go to the centroids, then the cubes grow
-        grow = smooth((blend - 0.45) / 0.55)
-        if grow < 1:
-            moved = points + (centroids[owner] - points) * move
-            draw_points(canvas, camera, moved[near], point_colour[near], 1.0)
-        image = Image.fromarray(canvas.astype(np.uint8))
-        if grow > 0:
-            draw_cubes(
-                image, camera, centres[near_voxels], LEAF * 0.92 * grow, voxel_colour[near_voxels]
-            )
-        image = image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+        image = draw_scene(scene, camera, blend)
         draw = ImageDraw.Draw(image)
         draw.rectangle((0, 0, WIDTH, 34), fill="white")
         text = (
-            f"{name}: {len(points):,} points"
+            f"{name}: {len(scene.points):,} points"
             if blend < 0.5
-            else f"{name}: {len(centroids):,} voxels of {LEAF} m"
+            else f"{name}: {len(scene.centroids):,} voxels of {LEAF} m"
         )
         draw.text((14, 6), text, fill="black", font=font)
         return image
@@ -185,17 +229,7 @@ def main() -> None:
         render(args.frame).save(args.out.with_suffix(".png"))
         return
     frames = [render(i / FPS) for i in range(round(DURATION * FPS))]
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    frames[0].save(
-        args.out,
-        save_all=True,
-        append_images=frames[1:],
-        duration=round(1000 / FPS),
-        loop=0,
-        quality=42,
-        method=6,
-    )
-    print(args.out, f"{args.out.stat().st_size / 1e6:.2f} MB")
+    save_webp(frames, args.out, FPS, 42)
 
 
 if __name__ == "__main__":

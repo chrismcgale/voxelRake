@@ -9,6 +9,26 @@ milestone is complete: a voxel filter with its own scan, reduction, compaction a
 *One scan of the [Boreas](https://registry.opendata.aws/boreas/) dataset. The points and the voxels
 are the output of the demo program. The picture shows the part of the scene within 42 m of the sensor. Each cube is one occupied voxel. The colour shows the height, from light (low) to dark (high).*
 
+### A drive, scan by scan
+
+![A car drives down a street with trees. Each LiDAR scan shows as blue cubes that move toward and past the camera](docs/images/drive.webp)
+
+*70 consecutive Boreas scans (sequence boreas-2021-09-02-11-42), at the 10 Hz of the sensor, voxels of
+0.4 m. The demo program filters each scan alone, and it builds no map: the library has no odometry. The
+camera keeps its position relative to the sensor, so the street moves past. The voxel grid also moves with
+the sensor, so the cubes change from scan to scan. The first and last frames show the points, and the last
+0.4 s fades into the first frame.*
+
+### The same place in a snowfall
+
+![Two views of one street. In summer the road is open. In the snowfall, many cubes from the air fill the view](docs/images/seasons.webp)
+
+*One scan from summer (boreas-2021-09-02-11-42) and one from a snowfall (boreas-2021-01-26-11-22), with
+the same camera. I selected the two scans with the poses of the dataset: the sensor positions differ by
+0.75 m. In the winter sequence, the camera of the car shows snow that falls. Many returns in the right view
+come from the air near the car, and the voxel filter keeps them. It decreases the number of points and does
+not remove noise.*
+
 ![Block diagram: upload and voxel filter are complete; deskew, motion and objects are planned](docs/images/pipeline.svg)
 
 *Solid grey boxes exist now. Dashed boxes are planned: the library does not find objects or motion yet.*
@@ -50,6 +70,15 @@ To use real data, download 20 scans (99 MB) to `~/.cache/lidar-scans/boreas`:
 ```bash
 tools/fetch_boreas.sh
 build/release/demo/demo --scan <file.bin> --leaf 0.2 --out /tmp/scan   # writes two PLY files
+```
+
+To make the drive and the snowfall animations again, download 72 more scans (385 MB). The script needs
+the Python packages in `tools/requirements.txt`.
+
+```bash
+tools/fetch_boreas.sh "" tools/boreas_scenes.txt
+python3 tools/scenes.py drive
+python3 tools/scenes.py seasons
 ```
 
 Use `--preset host` for the CPU reference without CUDA, and `--preset no-cub` for a build without CUB.
@@ -184,6 +213,6 @@ latency percentiles at the sensor rate.
 - Scan and compaction: D. Merrill and M. Garland, [Single-pass Parallel Prefix Scan with Decoupled Look-back](https://research.nvidia.com/publication/2016-03_single-pass-parallel-prefix-scan-decoupled-look-back).
 - Sort: A. Adinets and D. Merrill, [Onesweep](https://arxiv.org/abs/2206.01784).
 - Block-level scans and reductions: D. Kirk, W. Hwu and I. El Hajj, *Programming Massively Parallel Processors*.
-- Data: K. Burnett et al., [Boreas: A Multi-Season Autonomous Driving Dataset](https://arxiv.org/abs/2203.10168), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The animation and the figure of the leaf sizes show changed versions of one scan.
+- Data: K. Burnett et al., [Boreas: A Multi-Season Autonomous Driving Dataset](https://arxiv.org/abs/2203.10168), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The animations and the figure of the leaf sizes show changed versions of the scans: cut to a part of the scene, filtered to voxels, coloured by height and drawn from a new view.
 
 The kernels are written from the papers and contain no code from these sources.

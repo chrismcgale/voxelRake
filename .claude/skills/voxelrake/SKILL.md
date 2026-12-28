@@ -17,6 +17,8 @@ build/release/demo/demo --scan "$(ls "$scans"/*.bin | head -1)" --out /tmp/scan
 python3 tools/measure.py scaling             # also: latency, tail, stalls
 python3 tools/figures.py --scan <file.bin>
 python3 tools/animate.py <file.bin>
+tools/fetch_boreas.sh "" tools/boreas_scenes.txt    # 72 scans, 385 MB
+python3 tools/scenes.py drive                # also: seasons
 ```
 
 Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile only, no GPU).
@@ -67,6 +69,9 @@ and this skill directory.
 
 Newest first.
 
+- Added `tools/scenes.py` (drive and snowfall animations). It shares the renderer with `animate.py`.
+  In the Boreas sensor frame, the direction of travel is 0.80 rad. Next steps to look at: ego-motion
+  compensation (the library has no deskew), and a filter for isolated returns (snow).
 - First milestone: native primitives, voxel filter, reader, tests, benchmark, study of the 10 Hz tail.
 - Decision: native kernels are the default, and CUB is only a reference.
 - Decision: integer fixed-point sums, not float sums. The result is the same for each run, each input
