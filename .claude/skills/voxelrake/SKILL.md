@@ -54,8 +54,8 @@ and this skill directory.
   from `blockIdx`, because the hardware does not promise a start order.
 - Rejected points have the key ~0. The sort uses one bit more than the cell needs (3b + 1), so that
   these points come last.
-- Do not write `a * b + c` in the voxel arithmetic. `nvcc` fuses it, the host compiler does not, and
-  the bits are then different.
+- Do not write `a * b + c` in the voxel arithmetic. `nvcc` fuses it, and the host compiler does not.
+  The bits are then different.
 - The sort swaps its spans when the number of passes is odd. Read the result from `keys`.
 - At 10 Hz, the GPU sometimes does not answer for up to 4 ms. These stalls end on a 20 ms grid. A
   frame clock with an exact 100 ms period keeps one phase to this grid, so it always hits the stalls
