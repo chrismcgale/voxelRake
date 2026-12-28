@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "hash.hpp"
 #include "voxelrake/ground.hpp"
 
 #if defined(__CUDACC__)
@@ -31,13 +32,9 @@ struct Moments {
     std::int64_t n, x, y, z, xx, xy, yy, xz, yz;
 };
 
-// Finalizer of SplitMix64 (Steele, Lea and Flood, OOPSLA 2014). The random number depends only on
-// its index, so the threads need no shared state.
+// The random number depends only on its index, so the threads need no shared state.
 HOST_DEVICE_INLINE std::uint64_t random_bits(std::uint64_t index) {
-    std::uint64_t z = (index + 1) * 0x9e3779b97f4a7c15ULL;
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-    return z ^ (z >> 31);
+    return mix_bits((index + 1) * 0x9e3779b97f4a7c15ULL);
 }
 
 HOST_DEVICE_INLINE bool in_fit_range(const Point4& p, float max_range) {

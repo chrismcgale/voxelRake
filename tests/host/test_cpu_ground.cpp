@@ -39,8 +39,8 @@ TEST_CASE("the ground fit finds a plane with a known tilt and noise") {
 }
 
 TEST_CASE("the ground fit ignores a larger surface above the ground") {
-    // A flat roof with 1.5 times more points than the ground, 3 m above it. The score of the roof is
-    // roof - ground, so the method fails when the roof has more than 2 times the ground points.
+    // A flat roof with 1.5 times more points than the ground, 3 m above it. The score of the roof
+    // is roof - ground, so the method fails when the roof has more than 2 times the ground points.
     const KnownPlane ground = known_plane(0.02, 0, 2.0);
     auto points = plane_scene(ground, 20000, 0, 0.02, 4);
     const auto roof = plane_scene(known_plane(0.02, 0, -1.0), 30000, 0, 0.02, 5);
