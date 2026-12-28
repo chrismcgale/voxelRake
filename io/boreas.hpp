@@ -12,6 +12,7 @@ namespace voxelrake::io {
 
 struct BoreasScan {
     std::vector<Point4> points;    // metres in the LiDAR frame; w = intensity
+    std::vector<float> times;      // seconds from the time in the file name
     std::uint32_t suspicious = 0;  // points that are not finite or farther than kMaxPlausibleRange
 };
 

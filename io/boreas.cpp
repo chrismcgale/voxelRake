@@ -40,10 +40,12 @@ BoreasScan read_boreas_scan(const std::filesystem::path& path, std::uint32_t max
 
     BoreasScan scan;
     scan.points.reserve(count);
+    scan.times.reserve(count);
     for (const Record& r : records) {
         const float range = std::hypot(r[0], r[1], r[2]);
         scan.suspicious += !(range <= kMaxPlausibleRange);  // true for NaN also
         scan.points.push_back({r[0], r[1], r[2], r[3]});
+        scan.times.push_back(r[5]);
     }
     return scan;
 }
