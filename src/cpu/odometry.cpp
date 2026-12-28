@@ -29,10 +29,11 @@ MotionTable MotionModel::table(double span) const {
     return table;
 }
 
-void MotionModel::update(const Pose& pose, double time) {
+void MotionModel::update(const Pose& pose, double time, bool tracked) {
     if (started_ && time > time_) {
         motion_ = inverse(pose_) * pose;
         motion_seconds_ = time - time_;
+        has_motion_ = has_motion_ || tracked;
     }
     pose_ = pose;
     time_ = time;
@@ -49,12 +50,7 @@ Odometry::Odometry(const OdometryConfig& config) : config_(config), map_(config.
     }
 }
 
-Status Odometry::run(std::span<const Point4> scan, std::span<const float> times, double time,
-                     OdometryResult& result) {
-    result = {};
-    if (!std::isfinite(time) || (!times.empty() && times.size() != scan.size())) {
-        return Status::invalid_argument();
-    }
+Status Odometry::prepare(std::span<const Point4> scan, std::span<const float> times) {
     const detail::MotionTable table = motion_.table(config_.point_time);
     const float scale = detail::table_scale(config_);
     deskewed_.resize(scan.size());
@@ -63,15 +59,22 @@ Status Odometry::run(std::span<const Point4> scan, std::span<const float> times,
         deskewed_[i] =
             detail::deskew(scan[i], position, table, config_.min_range, config_.max_range);
     }
-    Status status = filter_.run(deskewed_, config_.voxel, cloud_);
-    if (status.ok()) {
-        status = find_normals(cloud_.centroids, config_.normals, normals_);
+    const Status status = filter_.run(deskewed_, config_.voxel, cloud_);
+    return status.ok() ? find_normals(cloud_.centroids, config_.normals, normals_) : status;
+}
+
+Status Odometry::run(std::span<const Point4> scan, std::span<const float> times, double time,
+                     OdometryResult& result) {
+    result = {};
+    if (!std::isfinite(time) || (!times.empty() && times.size() != scan.size())) {
+        return Status::invalid_argument();
     }
+    Status status = prepare(scan, times);
+    result.voxels = {static_cast<std::uint32_t>(cloud_.keys.size()), cloud_.non_finite,
+                     cloud_.out_of_range};
     if (!status.ok()) {
         return status;
     }
-    result.voxels = {static_cast<std::uint32_t>(cloud_.keys.size()), cloud_.non_finite,
-                     cloud_.out_of_range};
     result.map_from_sensor = motion_.predict(time);
     result.tracked = true;
     if (motion_.started()) {
@@ -82,14 +85,20 @@ Status Odometry::run(std::span<const Point4> scan, std::span<const float> times,
             result.map_from_sensor = result.registration.map_from_sensor;
         }
     }
+    if (!status.ok()) {
+        return status;
+    }
+    const bool restart = motion_.started() && !motion_.has_motion() && result.tracked;
+    motion_.update(result.map_from_sensor, time, result.tracked);
+    if (restart) {
+        status = prepare(scan, times);
+        map_ = GaussianMap(config_.map);
+    }
     if (status.ok() && result.tracked) {
         status = map_.insert(cloud_.centroids, normals_, result.map_from_sensor);
         map_.remove_far(result.map_from_sensor.translation, config_.map_range);
     }
-    if (status.ok()) {
-        motion_.update(result.map_from_sensor, time);
-        result.map_voxels = static_cast<std::uint32_t>(map_.size());
-    }
+    result.map_voxels = static_cast<std::uint32_t>(map_.size());
     return status;
 }
 

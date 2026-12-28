@@ -1,12 +1,21 @@
 # voxelrake
 
-A LiDAR on a robot gives approximately 200,000 points ten times each second. A smaller set of
-points that keeps the shape of the scene makes each later step faster. This CUDA and C++20 library will find the objects and the motion from one scan. The first
-milestone is complete: a voxel filter with its own scan, reduction, compaction and radix sort kernels.
+A CUDA and C++20 library that finds the objects in a LiDAR scan. A scan of approximately 220,000 points
+becomes a list of object boxes in 1.6 ms on a laptop GPU. The library has its own kernels for the scan, the sort, the
+voxel filter, the ground plane, the clusters and the boxes. A CPU reference gives the same bits for each stage. The next step is
+the motion of the sensor between scans.
+
+![A street of cubes turns pale, the cars, people and poles get colours, and a black box appears around each one](docs/images/objects.webp)
+
+*One scan of a street in Toronto from the [Boreas](https://registry.opendata.aws/boreas/) dataset, as voxels of 0.4 m. Ground is grey.
+Each coloured group is one cluster, and the black lines are its box. Only clusters that stand near the ground and are not larger
+than 7 m by 3 m have a colour, because walls and hedges are also clusters. The detector does not know the type of an object.*
+
+### From points to voxels
 
 ![A LiDAR scan of a street changes from thin lines of points to solid blue cubes, and back](docs/images/scan_to_voxels.webp)
 
-*One scan of the [Boreas](https://registry.opendata.aws/boreas/) dataset. The points and the voxels
+*One Boreas scan. The points and the voxels
 are the output of the demo program. The picture shows the part of the scene within 42 m of the sensor. Each cube is one occupied voxel. The colour shows the height, from light (low) to dark (high).*
 
 ### A drive, scan by scan
@@ -29,24 +38,38 @@ the same camera. I selected the two scans with the poses of the dataset: the sen
 come from the air near the car, and the voxel filter keeps them. It decreases the number of points and does
 not remove noise.*
 
-![Block diagram: upload and voxel filter are complete; deskew, motion and objects are planned](docs/images/pipeline.svg)
+![Block diagram: upload, voxel filter, ground plane, clusters and object boxes are complete; deskew and motion are planned](docs/images/pipeline.svg)
 
-*Solid grey boxes exist now. Dashed boxes are planned: the library does not find objects or motion yet.*
+*Solid grey boxes exist now. Dashed boxes are planned.*
 
-## What the voxel filter gives
+## What the detector does
+
+1. **Voxel filter.** One centroid for each occupied voxel of 0.1 m.
+2. **Ground plane.** 512 random planes get a score: the points near the plane minus the points below it. Real surfaces are seldom
+   below the road, so this score rejects a plane through a hedge or a roof. Least squares then improves the best plane.
+3. **Clusters.** A hash grid gives the neighbours within 0.5 m. A graph holds each pair, and connected components join the points.
+4. **Boxes.** Each cluster gets an upright box. The box tries 32 directions and takes the one with the most points near its border.
+
+All four stages have these properties:
+
+- **The same bits on each run, on the CPU and on the GPU.** The sums are integers and the random numbers depend only on their
+  index. I compared both backends on 192 real scans: all planes, labels and boxes are identical.
+- **No allocation in the frame loop, and no silent loss.** If a frame needs more memory than the limits, `run` returns `kCapacity`
+  with the necessary number and no output.
+- **Bad points are rejected and counted.** This applies to NaN, to infinity and to points out of the range.
+
+## The voxel filter
 
 - One centroid and one point count for each occupied voxel, in ascending key order.
 - **The same bits on each run.** Each point adds its offset in the voxel as an integer, so the order of
   the threads and of the input points has no effect. The CPU reference gives the same bits as the GPU.
   The centroid differs from the true mean by at most leaf / 2^25 plus the rounding to `float`.
-- **Bad points are rejected and counted, never moved into a wrong voxel.** This applies to NaN, to
-  infinity and to points out of the range.
-- **No allocation in the frame loop.** The constructor allocates for a given number of points and voxels.
-  If a frame needs more, `run` returns `kCapacity` with the necessary number.
+- **A bad point never moves into a wrong voxel.** Very near the range limit, the rounding of `float` can put a point in the next
+  voxel: at 104 km with a leaf of 0.1 m, a point can be 0.031 leaf outside of its voxel.
 
 Positions are metres in the sensor frame. The key has `axis_bits` bits for each axis, at most 21, and the
 range is ±2^(axis_bits − 1) × leaf. With a leaf of 0.1 m, 13 bits give ±409.6 m and 5 sort passes; 21 bits
-give ±104.8 km and 8 passes. The filter does not average the intensity.
+give ±104.9 km and 8 passes. The filter does not average the intensity.
 
 ![The same 12 m by 12 m area from above: raw scan, and voxels of 0.1 m, 0.25 m and 0.5 m](docs/images/leaf_sizes.png)
 
@@ -65,14 +88,15 @@ ctest --preset release
 build/release/demo/demo                      # a synthetic street scan, no download
 ```
 
-To use real data, download 20 scans (99 MB) to `~/.cache/lidar-scans/boreas`:
+To use real data, download 20 scans (103 MB) to `~/.cache/lidar-scans/boreas`:
 
 ```bash
 tools/fetch_boreas.sh
 build/release/demo/demo --scan <file.bin> --leaf 0.2 --out /tmp/scan   # writes two PLY files
+build/release/demo/detect <file.bin> ...                               # one JSON line for each scan
 ```
 
-To make the drive and the snowfall animations again, download 72 more scans (385 MB). The script needs
+To make the drive and the snowfall animations again, download 72 more scans (384 MB). The script needs
 the Python packages in `tools/requirements.txt`.
 
 ```bash
@@ -86,34 +110,70 @@ Use `--preset host` for the CPU reference without CUDA, and `--preset no-cub` fo
 ```cpp
 #include <vector>
 
-#include "voxelrake/voxel_filter.hpp"
+#include "voxelrake/object_detector.hpp"
 
 using namespace voxelrake;
 
-bool filter_scan(const std::vector<Point4>& scan) {
+std::vector<ObjectBox> find_objects(const std::vector<Point4>& scan) {
     const auto n = static_cast<std::uint32_t>(scan.size());
     const Stream stream;
     const DeviceBuffer<Point4> points(n);       // allocate one time, before the frame loop
-    VoxelFilter filter({.max_points = n, .max_voxels = n});
+    ObjectDetector detector({.max_points = n, .max_voxels = n,
+                             .max_pairs = 10'000'000, .max_clusters = 20'000});
 
     cudaMemcpyAsync(points.data(), scan.data(), n * sizeof(Point4), cudaMemcpyHostToDevice,
                     stream.get());
-    VoxelStats stats{};
-    const Status status = filter.run(points.span(), {.leaf = 0.1F, .axis_bits = 13},
-                                     stream.get(), stats);
-    return status.ok();   // filter.centroids(), filter.counts() and filter.keys() are on the device
+    DetectionStats stats;
+    const Status status = detector.run(points.span(), DetectorConfig{}, stream.get(), stats);
+    if (!status.ok()) {
+        return {};                              // for kCapacity, status.required has the count
+    }
+    return {detector.boxes().begin(), detector.boxes().end()};
 }
 ```
+
+To use the library in another CMake project, call `add_subdirectory` and link the target `voxelrake`. The tests and the programs
+are then not built. `voxelrake_host` is the CPU reference without CUDA.
 
 ## Results
 
 All results are from one laptop: RTX 5070 Laptop GPU, Core Ultra 9 285H, driver 620.85.02, CUDA 13.5, AC
-power, "balanced" profile. Other programs ran at the same time, with a load average of 1.5 to 10. Each case ran
+power, "balanced" profile. Other programs ran at the same time: the load average was 1.5 to 10, and 16 to 32 for the detector. Each case ran
 in 5 separate processes in random order. The raw data is in [docs/results](docs/results).
 
 The baselines are [CUB](https://github.com/NVIDIA/cccl), the primitives library from NVIDIA, and one CPU
 thread. The CUB filter is the native filter with the CUB sort and scan. The CPU filter uses a radix sort. A CPU
 library with many threads would be faster than this baseline.
+
+### Object detector
+
+![Time of each stage on the GPU and on one CPU thread, and the labelled objects that were found, merged or split](docs/images/detector.svg)
+
+*(a) One Boreas scan of 215,337 points. The bars are medians of 5 process medians. The last pair starts with the scan in host memory
+and ends with the boxes in host memory. (b) Found: one cluster has a point IoU above 0.5 with the labelled box. Merged: the
+cluster also contains other things. Split: no cluster has half of the object. The rest is neither. The numbers above the bars are the labelled objects with 10 or more voxels.*
+
+The full detector has a median of 1.6 ms on the GPU and 97 ms on one CPU thread. At 10 Hz, the GPU median is
+2.1 ms. Other programs used the GPU and the CPU during this study, so the slow frames say nothing about this library: the medians
+of the 5 processes at 10 Hz go from 1.7 to 29 ms. Thus I give no p99 here.
+
+**Accuracy.** Boreas has labelled boxes for one dry day. I selected the settings on 14 scans and scored 86 other scans of the same
+drive one time. The labels cover 2,915 objects, and the detector found 83 % of them: 90 % of the cars, 91 % of the cyclists and 76 % of the
+pedestrians. Poles, trees and walls have no label, so I cannot give the number of false objects.
+
+**Where it fails:**
+
+- **People who walk together become one object.** 24 % of the pedestrians merged with a neighbour. A radius of 0.3 m is not a
+  solution: on the 14 design scans it found 85 % of the objects, and 0.5 m found 87 %.
+- **One plane is not a street.** Within 40 m, the plane is within 0.3 m of the bottom of 89 % of the labelled cars. From 60 to 80 m, this
+  is 60 %. A road that bends needs more than one plane, and this is a planned step.
+- **The direction of a box is approximate.** For the cars that were found, the median error is 6.3° and the 90th percentile is 27°. The
+  sensor often sees only one side of a car.
+- **Rain and snow are not tested.** I have one scan from a snowfall. `tools/weather.py` measures complete drives without labels: does
+  the ground stay in place, and does a cluster appear again in the next scan? On 91 dry scans it works, but only 56 % of the clusters repeat, because trees
+  and hedges split in a new way each time.
+
+The clusters are identical to the connected components of SciPy on 100 scans. I did not compare them with PCL.
 
 ### Native kernels against CUB
 
@@ -125,7 +185,8 @@ lowest and the highest process. The sort times contain one copy of the keys. Pan
 - At the size of one scan, the native sorts are within 10 % of CUB: 70 against 64 µs for 32-bit keys, and 114
   against 123 µs for 64-bit keys. The native scan takes 25 µs and the CUB scan takes 20 µs.
 - **CUB wins at large sizes.** At one million elements, its sorts are 1.3 to 1.4 times faster and its scan is 1.7
-  times faster. At four million, its scan is 2.8 times faster. It also wins for sorts of 1,000 elements.
+  times faster. At four million, its scan is 2.8 times faster. It also wins for sorts of 1,000 elements, and for
+  32-bit keys at 4,000 elements (30 against 56 µs).
 - **The CPU wins for small inputs.** One thread is faster than the GPU for scan and compaction below
   approximately 65,000 elements, and for a sort of 1,000 elements.
 
@@ -138,14 +199,16 @@ A benchmark usually runs in a tight loop. A robot gets one scan each 100 ms, and
 *Voxel filter, one Boreas scan of 215,337 points to 122,863 voxels of 0.1 m, input and output in GPU memory.
 Panel (a) has 3,000 frames for each curve. Panel (b) has 1,500, and each one starts after a random delay of 0 to 20 ms.*
 
-| Voxel filter, wall time [ms] | Tight loop p50 | p90 | p99 | max | 10 Hz p50 | p90 | p99 | max |
-|---|---|---|---|---|---|---|---|---|
-| Native | 0.20 | 0.21 | 0.22 | 0.81 | 0.43 | 1.64 | 3.43 | 3.81 |
-| CUB sort and scan | 0.19 | 0.20 | 0.25 | 0.97 | 0.43 | 1.90 | 3.57 | 3.83 |
-| CPU, 1 thread | 7.7 | 8.0 | 8.7 | 9.2 | 21.4 | 25.5 | 27.0 | 29.0 |
-| Native, with transfers | 0.45 | 0.51 | 0.59 | 0.92 | 0.87 | 2.26 | 4.05 | 4.44 |
-| CUB, with transfers | 0.44 | 0.47 | 0.60 | 0.92 | 0.86 | 1.12 | 3.84 | 4.39 |
+| Voxel filter, wall time [ms] | Tight loop p50 | p99 | max | 10 Hz p50 | p99 | max | Frames above 1 ms at 10 Hz |
+|---|---|---|---|---|---|---|---|
+| Native | 0.20 | 0.22 | 0.81 | 0.43 | 3.43 | 3.81 | 12 % (9 to 17) |
+| CUB sort and scan | 0.19 | 0.25 | 0.97 | 0.43 | 3.57 | 3.83 | 15 % (11 to 17) |
+| CPU, 1 thread | 7.7 | 8.7 | 9.2 | 21.4 | 27.0 | 29.0 | all |
+| Native, with transfers | 0.45 | 0.59 | 0.92 | 0.87 | 4.05 | 4.44 | 18 % (15 to 23) |
+| CUB, with transfers | 0.44 | 0.60 | 0.92 | 0.86 | 3.84 | 4.39 | 12 % (3 to 19) |
 
+The last column has the range of the 5 processes. At 10 Hz, the frames form two groups: most are fast, and some wait for a stall of
+the GPU. The size of the slow group changes from process to process, so these data show no difference between native and CUB there.
 With transfers, a frame starts and ends in pinned host memory.
 
 ### Why is the tail at 10 Hz 16 times longer?
@@ -186,11 +249,12 @@ ctest --preset release            # all: host and GPU
 ctest --preset release -L host    # no GPU necessary
 ```
 
-Each test compares with a result that does not come from the tested code. The primitives are compared with the C++
-standard library, and with CUB if it is available. The voxel filter is compared with a `std::map` of voxels that has
-its own arithmetic. The sizes include 0, 1 and the values around each block limit. The inputs include equal,
+Each stage has an oracle that shares no code with it. The primitives are compared with the C++ standard library. The voxel
+filter is compared with a `std::map` of voxels that has its own arithmetic, and the clusters with a search over all pairs of points. The ground
+and the boxes are compared with synthetic planes and cars of known position. A second group of tests compares bits: GPU
+against CPU, and native against CUB. These pairs share the arithmetic of one header, so they find errors in the parallel code only. The sizes include 0, 1 and the values around each block limit. The inputs include equal,
 sorted and reversed keys, points on voxel borders, negative coordinates, NaN and infinity. The scan and the sort
-run 1,000 times each, and the filter 500 times, to find races.
+run 1,000 times each, the ground and the clusters also 1,000 times, and the filter 500 times, to find races.
 
 CI compiles the kernels but cannot run them, because it has no GPU. The GPU tests ran only on the laptop above.
 
@@ -205,13 +269,17 @@ Mature projects do more than this library does now:
 - [sycl_points](https://github.com/fateshelled/sycl_points): filters and registration in SYCL.
 - [cuPCL](https://github.com/NVIDIA-AI-IOT/cuPCL) and [Open3D](https://github.com/isl-org/Open3D): wider toolkits with GPU parts.
 
-I did not measure them. This library has a smaller goal: open kernels without ROS, exact repeatability, and
+I did not measure them. This library has a smaller goal: readable kernels without ROS, exact repeatability, and
 latency percentiles at the sensor rate.
 
 ## Credits
 
 - Scan and compaction: D. Merrill and M. Garland, [Single-pass Parallel Prefix Scan with Decoupled Look-back](https://research.nvidia.com/publication/2016-03_single-pass-parallel-prefix-scan-decoupled-look-back).
 - Sort: A. Adinets and D. Merrill, [Onesweep](https://arxiv.org/abs/2206.01784).
+- Ground: M. Fischler and R. Bolles, Random Sample Consensus, 1981. The score with the points below the plane is my change.
+- Grid: S. Green, [Particle Simulation using CUDA](https://developer.download.nvidia.com/assets/cuda/files/particles.pdf).
+- Components: J. Jaiganesh and M. Burtscher, [ECL-CC](https://userweb.cs.txstate.edu/~burtscher/research/ECL-CC/), HPDC 2018.
+- Boxes: X. Zhang et al., Efficient L-Shape Fitting for Vehicle Detection Using Laser Scanners, IV 2017. I count points near the border, a simpler form of their closeness score.
 - Block-level scans and reductions: D. Kirk, W. Hwu and I. El Hajj, *Programming Massively Parallel Processors*.
 - Data: K. Burnett et al., [Boreas: A Multi-Season Autonomous Driving Dataset](https://arxiv.org/abs/2203.10168), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The animations and the figure of the leaf sizes show changed versions of the scans: cut to a part of the scene, filtered to voxels, coloured by height and drawn from a new view.
 

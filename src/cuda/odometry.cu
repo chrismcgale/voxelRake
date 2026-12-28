@@ -36,6 +36,21 @@ Odometry::Odometry(const OdometryConfig& config, const OdometryLimits& limits)
     }
 }
 
+Status Odometry::prepare(DeviceSpan<const Point4> scan, DeviceSpan<const float> times,
+                         cudaStream_t stream, VoxelStats& stats) noexcept {
+    detail::Work work(stream);
+    work.upload(table_.data(), host_table_.data(), motion_.table(config_.point_time));
+    work.launch(detail::blocks_for(scan.size, detail::kThreads), detail::deskew_kernel, scan.data,
+                times.size == 0 ? nullptr : times.data, scan.size, table_.data(),
+                detail::table_scale(config_), config_.min_range, config_.max_range,
+                deskewed_.data());
+    if (!work.ok()) {
+        return work.status();
+    }
+    const Status status = filter_.run(deskewed_.first(scan.size), config_.voxel, stream, stats);
+    return status.ok() ? normals_.run(points(), config_.normals, stream) : status;
+}
+
 Status Odometry::run(DeviceSpan<const Point4> scan, DeviceSpan<const float> times, double time,
                      cudaStream_t stream, OdometryResult& result) noexcept {
     result = {};
@@ -46,19 +61,7 @@ Status Odometry::run(DeviceSpan<const Point4> scan, DeviceSpan<const float> time
     if (scan.size > limits_.max_points) {
         return Status::capacity(scan.size);
     }
-    detail::Work work(stream);
-    work.upload(table_.data(), host_table_.data(), motion_.table(config_.point_time));
-    work.launch(detail::blocks_for(scan.size, detail::kThreads), detail::deskew_kernel, scan.data,
-                times.size == 0 ? nullptr : times.data, scan.size, table_.data(),
-                detail::table_scale(config_), config_.min_range, config_.max_range,
-                deskewed_.data());
-    if (!work.ok()) {
-        return work.status();
-    }
-    Status status = filter_.run(deskewed_.first(scan.size), config_.voxel, stream, result.voxels);
-    if (status.ok()) {
-        status = normals_.run(points(), config_.normals, stream);
-    }
+    Status status = prepare(scan, times, stream, result.voxels);
     if (!status.ok()) {
         return status;
     }
@@ -72,16 +75,25 @@ Status Odometry::run(DeviceSpan<const Point4> scan, DeviceSpan<const float> time
             result.map_from_sensor = result.registration.map_from_sensor;
         }
     }
-    if (status.ok() && result.tracked) {
-        status = map_.insert(points(), normals(), result.map_from_sensor, stream);
+    if (!status.ok()) {
+        return status;
+    }
+    const bool restart = motion_.started() && !motion_.has_motion() && result.tracked;
+    motion_.update(result.map_from_sensor, time, result.tracked);
+    if (restart) {
+        VoxelStats stats;
+        status = prepare(scan, times, stream, stats);
         if (status.ok()) {
-            status = map_.remove_far(result.map_from_sensor.translation, config_.map_range, stream);
+            status = map_.clear(stream);
         }
     }
-    if (status.ok()) {
-        motion_.update(result.map_from_sensor, time);
-        result.map_voxels = map_.size();
+    if (status.ok() && result.tracked) {
+        status = map_.insert(points(), normals(), result.map_from_sensor, stream);
     }
+    if (status.ok() && result.tracked) {
+        status = map_.remove_far(result.map_from_sensor.translation, config_.map_range, stream);
+    }
+    result.map_voxels = map_.size();
     return status;
 }
 

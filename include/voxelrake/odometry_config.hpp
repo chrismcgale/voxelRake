@@ -6,6 +6,9 @@
 // 2. Voxel filter, normals, and alignment to the map. The first guess is constant velocity.
 // 3. The scan goes into the map, and the map forgets what is far away.
 //
+// The motion is not known during the first scan, so that scan is distorted. When the second scan
+// gives the motion, the odometry deskews the second scan again and starts a new map with it.
+//
 // The map frame is the sensor frame of the first scan.
 #include "voxelrake/registration.hpp"
 #include "voxelrake/voxel_stats.hpp"

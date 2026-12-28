@@ -17,12 +17,13 @@ struct MotionTable {
 class MotionModel {
 public:
     bool started() const { return started_; }
+    bool has_motion() const { return has_motion_; }  // from two scans that were aligned
     // Prediction for the time of a scan, in seconds. Until there are two scans, the sensor stands.
     Pose predict(double time) const {
         return normalized(pose_ * interpolate(motion_, elapsed(time) / motion_seconds_));
     }
     MotionTable table(double span) const;
-    void update(const Pose& pose, double time);
+    void update(const Pose& pose, double time, bool tracked);
 
 private:
     double elapsed(double time) const { return started_ ? time - time_ : 0.0; }
@@ -31,6 +32,7 @@ private:
     double motion_seconds_ = 1.0;  // the time that motion_ takes
     double time_ = 0.0;
     bool started_ = false;
+    bool has_motion_ = false;
 };
 
 }  // namespace voxelrake::detail

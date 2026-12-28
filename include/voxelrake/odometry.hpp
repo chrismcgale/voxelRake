@@ -29,6 +29,9 @@ public:
     DeviceSpan<const Point4> normals() const { return normals_.normals(); }
 
 private:
+    Status prepare(DeviceSpan<const Point4> scan, DeviceSpan<const float> times,
+                   cudaStream_t stream, VoxelStats& stats) noexcept;
+
     OdometryConfig config_;
     OdometryLimits limits_;
     PinnedBuffer<detail::MotionTable> host_table_;

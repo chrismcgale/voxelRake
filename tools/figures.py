@@ -68,8 +68,8 @@ def pipeline() -> None:
     box(32, middle, "Voxel filter:\nsort, scan", done=True)
     for x, text in ((53, "Covariances"), (70, "VGICP to\nvoxel map"), (87, "Pose, map\nupdate")):
         box(x, top, text)
-    for x, text in ((53, "Ground\nremoval"), (70, "Grid, CSR\ngraph"), (87, "Clusters,\nobjects")):
-        box(x, bottom, text)
+    for x, text in ((53, "Ground\nplane"), (70, "Grid, graph,\nclusters"), (87, "Object\nboxes")):
+        box(x, bottom, text, done=True)
     arrow((width, axis), (16, axis))
     arrow((16 + width, axis), (32, axis))
     ax.plot([32 + width, 48.5], [axis, axis], "k", lw=0.9)
@@ -81,6 +81,55 @@ def pipeline() -> None:
             arrow((x, y + height / 2), (x + 17 - width, y + height / 2))
         ax.text(47.5, y + height / 2, label, ha="right", va="center", style="italic")
     save(fig, "pipeline.svg")
+
+
+def detector() -> None:
+    """How long does each stage take, and which objects does the detector find?"""
+    rows = [json.loads(line) for line in (RESULTS / "detector.jsonl").read_text().splitlines()]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(PAGE, 2.5), width_ratios=(1, 1.15))
+    stages = {
+        "voxel": "voxel filter",
+        "ground": "ground",
+        "clusters": "clusters",
+        "boxes": "boxes",
+        "detect": "all, with\ntransfers",
+    }
+    for impl, shift in (("native", 0.19), ("cpu", -0.19)):
+        medians = [
+            [r["wall_us"]["p50"] / 1000 for r in rows if r["case"] in (f"{s}/{impl}", f"{s}/{impl}/tight")]
+            for s in stages
+        ]
+        middle = np.array([np.median(m) for m in medians])
+        y = -np.arange(len(stages)) + shift
+        left.barh(y, middle, 0.36, color=COLOUR[impl], label=LABEL[impl], zorder=2)
+        for position, value in zip(y, middle, strict=True):
+            left.text(value * 1.12, position, f"{value:.2g}" if value < 10 else f"{value:.0f}", va="center", size=8)
+    left.set(xscale="log", xlim=(0.1, 700), xlabel="median time [ms]", yticks=-np.arange(len(stages)))
+    left.set_yticklabels(stages.values())
+    left.set_title("(a) Time of each stage, tight loop")
+    left.legend(loc="upper center", bbox_to_anchor=(0.45, -0.24), ncols=2)
+
+    scores = json.loads((RESULTS / "objects.json").read_text())
+    groups = [
+        (kind, span) for kind in ("Car", "Cyclist", "Pedestrian") for span in ("0-20", "20-40", "40-60")
+    ]
+    x = np.array([i + 0.7 * (i // 3) for i in range(len(groups))])
+    base = np.zeros(len(groups))
+    parts = (("found", "#56B4E9"), ("merged", "#E69F00"), ("split", "#CC79A7"))
+    for part, colour in parts:
+        share = np.array([100 * scores[f"{k} {s} m"][part] for k, s in groups])
+        right.bar(x, share, 0.8, bottom=base, color=colour, label=part, zorder=2)
+        base += share
+    for i, (kind, span) in enumerate(groups):
+        right.text(x[i], 102, scores[f"{kind} {span} m"]["objects"], ha="center", size=8)
+    right.set(xticks=x, ylim=(0, 112), ylabel="labelled objects [%]", xlabel="distance [m]")
+    right.set_xticklabels([span.replace("-", "\u2013") for _, span in groups], size=7)
+    for i, kind in enumerate(("cars", "cyclists", "pedestrians")):
+        right.text(x[3 * i + 1], 111, kind, ha="center", style="italic", size=9)
+    right.set_title("(b) Clusters against labels, 86 scans", pad=9)
+    right.legend(loc="upper center", bbox_to_anchor=(0.5, -0.24), ncols=3)
+    fig.tight_layout()
+    save(fig, "detector.svg")
 
 
 def scaling() -> None:
@@ -295,11 +344,11 @@ def main() -> None:
     parser.add_argument("--scan", type=Path)
     parser.add_argument("--demo", type=Path, default=ROOT / "build/release/demo/demo")
     parser.add_argument(
-        "--only", choices=("pipeline", "scaling", "latency", "stalls", "leaf_sizes")
+        "--only", choices=("pipeline", "detector", "scaling", "latency", "stalls", "leaf_sizes")
     )
     args = parser.parse_args()
     plot_style.apply()
-    figures = {"pipeline": pipeline, "scaling": scaling, "latency": latency, "stalls": stalls}
+    figures = {"pipeline": pipeline, "detector": detector, "scaling": scaling, "latency": latency, "stalls": stalls}
     for name, draw in figures.items():
         if args.only in (None, name):
             draw()

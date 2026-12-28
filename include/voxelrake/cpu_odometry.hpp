@@ -20,6 +20,8 @@ public:
     std::span<const Point4> normals() const { return normals_; }
 
 private:
+    Status prepare(std::span<const Point4> scan, std::span<const float> times);
+
     OdometryConfig config_;
     VoxelFilter filter_;
     VoxelCloud cloud_;

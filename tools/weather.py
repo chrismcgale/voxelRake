@@ -67,11 +67,7 @@ def read_drives(path: Path) -> list[Drive]:
 
 
 def rotation(roll: float, pitch: float, yaw: float) -> np.ndarray:
-    """From the sensor to east, north, up. The dataset uses negative angles in the order x, y, z.
-
-    I selected this form among five with two scans that are 14 m apart: it gives the smallest
-    distance between them.
-    """
+    """From the sensor to east, north, up: C1(roll) C2(pitch) C3(yaw), section 6 of the paper."""
     (cr, cp, cy), (sr, sp, sy) = np.cos([roll, pitch, yaw]), np.sin([roll, pitch, yaw])
     about_x = np.array([[1, 0, 0], [0, cr, sr], [0, -sr, cr]])
     about_y = np.array([[cp, 0, -sp], [0, 1, 0], [sp, 0, cp]])

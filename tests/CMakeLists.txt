@@ -2,7 +2,8 @@ include(Catch)
 
 add_executable(host_tests host/test_voxel_key.cpp host/test_cpu_voxel_filter.cpp host/test_readers.cpp
                           host/test_cpu_ground.cpp host/test_cpu_clusters.cpp
-                          host/test_cpu_boxes.cpp host/test_cpu_registration.cpp)
+                          host/test_cpu_boxes.cpp host/test_cpu_registration.cpp
+                          host/test_cpu_odometry.cpp)
 target_include_directories(host_tests PRIVATE .)
 target_link_libraries(host_tests PRIVATE ${PROJECT_NAME}_io ${PROJECT_NAME}_warnings Catch2::Catch2WithMain)
 catch_discover_tests(host_tests PROPERTIES LABELS host)
@@ -21,7 +22,8 @@ set_tests_properties("another project can use add_subdirectory" PROPERTIES LABEL
 if(VR_CUDA)
     add_executable(gpu_tests gpu/test_primitives.cpp gpu/test_voxel_filter.cpp gpu/test_ground.cpp
                              gpu/test_clusters.cpp gpu/test_boxes.cpp
-                             gpu/test_object_detector.cpp gpu/test_errors.cpp gpu/test_registration.cpp)
+                             gpu/test_object_detector.cpp gpu/test_errors.cpp gpu/test_registration.cpp
+                             gpu/test_odometry.cpp)
     target_include_directories(gpu_tests PRIVATE .)
     target_link_libraries(gpu_tests PRIVATE ${PROJECT_NAME} ${PROJECT_NAME}_io ${PROJECT_NAME}_warnings
                                             Catch2::Catch2WithMain)
