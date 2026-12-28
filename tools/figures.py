@@ -137,7 +137,7 @@ def scaling() -> None:
             sizes, values, color=COLOUR["native"], marker=marker, ms=3, mfc="white", label=operation
         )
     ratio.axhline(1, color="black", lw=0.6, ls="--")
-    ratio.axvline(211_000, color=GREY, lw=0.6, ls=":")
+    ratio.axvline(211_000, ymin=0.33, color=GREY, lw=0.6, ls=":")
     ratio.set(title="(f) native time / CUB time", xscale="log", ylim=(0, None))
     ratio.minorticks_off()
     ratio.legend(loc="lower center", ncols=3, fontsize=7.5, handlelength=1.4, columnspacing=1.0)
