@@ -63,6 +63,13 @@ def score(poses: dict, path: Path) -> dict:
             }
     end = np.linalg.inv(np.linalg.inv(truth[0]) @ truth[-1]) @ (np.linalg.inv(found[0]) @ found[-1])
     result["end_error_m"] = round(float(np.linalg.norm(end[:3, 3])), 3)
+    # Position error after each scan, when the first poses are put on each other.
+    errors = [
+        np.linalg.norm((np.linalg.inv(found[0]) @ f)[:3, 3] - (np.linalg.inv(truth[0]) @ t)[:3, 3])
+        for f, t in zip(found, truth, strict=True)
+    ]
+    result["along_m"] = [round(float(a), 2) for a in along]
+    result["error_m"] = [round(float(e), 4) for e in errors]
     return result
 
 

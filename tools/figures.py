@@ -64,10 +64,10 @@ def pipeline() -> None:
     top, middle, bottom = 20.0, 11.0, 2.0
     axis = middle + height / 2
     box(0, middle, "Upload\n(pinned)", done=True)
-    box(16, middle, "Deskew")
+    box(16, middle, "Deskew", done=True)
     box(32, middle, "Voxel filter:\nsort, scan", done=True)
-    for x, text in ((53, "Covariances"), (70, "VGICP to\nvoxel map"), (87, "Pose, map\nupdate")):
-        box(x, top, text)
+    for x, text in ((53, "Normals"), (70, "VGICP to\nvoxel map"), (87, "Pose, map\nupdate")):
+        box(x, top, text, done=True)
     for x, text in ((53, "Ground\nplane"), (70, "Grid, graph,\nclusters"), (87, "Object\nboxes")):
         box(x, bottom, text, done=True)
     arrow((width, axis), (16, axis))
@@ -96,22 +96,36 @@ def detector() -> None:
     }
     for impl, shift in (("native", 0.19), ("cpu", -0.19)):
         medians = [
-            [r["wall_us"]["p50"] / 1000 for r in rows if r["case"] in (f"{s}/{impl}", f"{s}/{impl}/tight")]
+            [
+                r["wall_us"]["p50"] / 1000
+                for r in rows
+                if r["case"] in (f"{s}/{impl}", f"{s}/{impl}/tight")
+            ]
             for s in stages
         ]
         middle = np.array([np.median(m) for m in medians])
         y = -np.arange(len(stages)) + shift
         left.barh(y, middle, 0.36, color=COLOUR[impl], label=LABEL[impl], zorder=2)
         for position, value in zip(y, middle, strict=True):
-            left.text(value * 1.12, position, f"{value:.2g}" if value < 10 else f"{value:.0f}", va="center", size=8)
-    left.set(xscale="log", xlim=(0.1, 700), xlabel="median time [ms]", yticks=-np.arange(len(stages)))
+            left.text(
+                value * 1.12,
+                position,
+                f"{value:.2g}" if value < 10 else f"{value:.0f}",
+                va="center",
+                size=8,
+            )
+    left.set(
+        xscale="log", xlim=(0.1, 700), xlabel="median time [ms]", yticks=-np.arange(len(stages))
+    )
     left.set_yticklabels(stages.values())
     left.set_title("(a) Time of each stage, tight loop")
     left.legend(loc="upper center", bbox_to_anchor=(0.45, -0.24), ncols=2)
 
     scores = json.loads((RESULTS / "objects.json").read_text())
     groups = [
-        (kind, span) for kind in ("Car", "Cyclist", "Pedestrian") for span in ("0-20", "20-40", "40-60")
+        (kind, span)
+        for kind in ("Car", "Cyclist", "Pedestrian")
+        for span in ("0-20", "20-40", "40-60")
     ]
     x = np.array([i + 0.7 * (i // 3) for i in range(len(groups))])
     base = np.zeros(len(groups))
@@ -130,6 +144,38 @@ def detector() -> None:
     right.legend(loc="upper center", bbox_to_anchor=(0.5, -0.24), ncols=3)
     fig.tight_layout()
     save(fig, "detector.svg")
+
+
+def odometry() -> None:
+    """How far does the pose drift, and does another library give the same motion?"""
+    rows = {row["file"]: row for row in load("odometry")}
+    fig, (left, right) = plt.subplots(1, 2, figsize=(PAGE, 2.3))
+    for name, colour, label in (
+        ("no_deskew", "#D55E00", "without deskew"),
+        ("gpu", COLOUR["native"], "with deskew"),
+    ):
+        row = rows[f"{name}.jsonl"]
+        left.plot(row["along_m"], row["error_m"], color=colour)
+        end = (row["along_m"][-1], row["error_m"][-1])
+        style = {"textcoords": "offset points", "ha": "right", "color": colour}
+        left.annotate(label, end, xytext=(-12, 5), **style)
+    left.set(xlim=(0, None), ylim=(0, 3.3), xlabel="distance [m]", ylabel="position error [m]")
+    left.set_title("(a) Odometry of 70 scans")
+
+    pairs = json.loads((RESULTS / "small_gicp.json").read_text())
+    for name, colour, label in (
+        ("this library to reference", COLOUR["native"], "this library to reference"),
+        ("small_gicp to reference", GREY, "small_gicp to reference"),
+        ("this library to small_gicp", "black", "between the libraries"),
+    ):
+        values = 1000 * np.sort(pairs[name]["shift_m"])
+        share = 100 * np.arange(1, len(values) + 1) / len(values)
+        right.step(values, share, where="post", color=colour, label=label)
+    right.set(xlim=(0, 80), ylim=(0, 100), xlabel="difference [mm]", ylabel="pairs of scans [%]")
+    right.set_title("(b) Registration of 69 pairs, without deskew")
+    right.legend(loc="lower right", bbox_to_anchor=(1.02, 0.0), fontsize=8)
+    fig.tight_layout()
+    save(fig, "odometry.svg")
 
 
 def scaling() -> None:
@@ -344,11 +390,19 @@ def main() -> None:
     parser.add_argument("--scan", type=Path)
     parser.add_argument("--demo", type=Path, default=ROOT / "build/release/demo/demo")
     parser.add_argument(
-        "--only", choices=("pipeline", "detector", "scaling", "latency", "stalls", "leaf_sizes")
+        "--only",
+        choices=("pipeline", "detector", "odometry", "scaling", "latency", "stalls", "leaf_sizes"),
     )
     args = parser.parse_args()
     plot_style.apply()
-    figures = {"pipeline": pipeline, "detector": detector, "scaling": scaling, "latency": latency, "stalls": stalls}
+    figures = {
+        "pipeline": pipeline,
+        "detector": detector,
+        "odometry": odometry,
+        "scaling": scaling,
+        "latency": latency,
+        "stalls": stalls,
+    }
     for name, draw in figures.items():
         if args.only in (None, name):
             draw()

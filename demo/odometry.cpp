@@ -1,7 +1,9 @@
 // Runs the odometry on consecutive scans of one drive and writes one JSON line for each scan.
 //
 //   odometry [--backend gpu|cpu] [--no-deskew] [--leaf m] [--map-leaf m] [--normal-radius m]
-//            [--kernel k] scan.bin ...
+//            [--kernel k] [--points-dir directory] scan.bin ...
+//
+// --points-dir: writes the filtered points of each scan, without the motion, in the sensor frame.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -12,6 +14,7 @@
 #include <vector>
 
 #include "boreas.hpp"
+#include "ply.hpp"
 #include "voxelrake/cpu_odometry.hpp"
 #include "voxelrake/odometry.hpp"
 
@@ -55,6 +58,7 @@ int run(int argc, char** argv) {
     OdometryConfig config;
     bool cpu = false;
     bool use_times = true;
+    std::filesystem::path points_dir;
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {
         const std::string_view name = argv[i];
@@ -66,6 +70,8 @@ int run(int argc, char** argv) {
             throw std::invalid_argument("missing value");
         } else if (name == "--backend") {
             cpu = std::string_view(argv[++i]) == "cpu";
+        } else if (name == "--points-dir") {
+            points_dir = argv[++i];
         } else if (name == "--leaf") {
             config.voxel.leaf = std::stof(argv[++i]);
         } else if (name == "--map-leaf") {
@@ -88,6 +94,12 @@ int run(int argc, char** argv) {
         const std::chrono::duration<double, std::milli> elapsed = Clock::now() - start;
         write_line(path, result, elapsed.count());
     };
+    const auto write_points = [&](const std::string& path, std::span<const Point4> points) {
+        if (!points_dir.empty()) {
+            write_points_ply(
+                points_dir / std::filesystem::path(path).stem().replace_extension(".ply"), points);
+        }
+    };
     if (cpu) {
         cpu::Odometry odometry(config);
         for (const std::string& path : paths) {
@@ -97,6 +109,7 @@ int run(int argc, char** argv) {
             report(path, [&](OdometryResult& r) {
                 return odometry.run(scan.points, times, seconds(path), r);
             });
+            write_points(path, odometry.points());
         }
         return 0;
     }
@@ -123,6 +136,14 @@ int run(int argc, char** argv) {
             return odometry.run(points.first(n), times.first(use_times ? n : 0), seconds(path),
                                 stream.get(), r);
         });
+        if (!points_dir.empty()) {
+            const DeviceSpan<const Point4> filtered = odometry.points();
+            std::vector<Point4> host(filtered.size);
+            detail::require_cuda(cudaMemcpy(host.data(), filtered.data,
+                                            host.size() * sizeof(Point4), cudaMemcpyDeviceToHost),
+                                 "download");
+            write_points(path, host);
+        }
     }
     return 0;
 }
