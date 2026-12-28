@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFont
 from plot_style import IMAGES, ROOT
 from ply import positions, read_ply
 
-WIDTH, HEIGHT = 960, 540
+WIDTH, HEIGHT = 800, 450
 OVERSAMPLE = 2  # render larger, then reduce: smooth edges
 FPS = 12
 LEAF = 0.4  # metres; large enough to see single voxels in the image
@@ -153,7 +153,7 @@ def main() -> None:
     point_colour, voxel_colour = height_colour(points[:, 2]), height_colour(centres[:, 2])
 
     font_file = Path(matplotlib.get_data_path()) / "fonts/ttf/STIXGeneral.ttf"
-    font = ImageFont.truetype(str(font_file), 25)
+    font = ImageFont.truetype(str(font_file), 22)
     name = "Synthetic scan" if args.synthetic else "Boreas scan"
 
     def render(seconds: float) -> Image.Image:
@@ -172,13 +172,13 @@ def main() -> None:
             )
         image = image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
         draw = ImageDraw.Draw(image)
-        draw.rectangle((0, 0, WIDTH, 40), fill="white")
+        draw.rectangle((0, 0, WIDTH, 34), fill="white")
         text = (
             f"{name}: {len(points):,} points"
             if blend < 0.5
-            else f"Voxel filter: {len(centroids):,} voxels of {LEAF} m"
+            else f"{name}: {len(centroids):,} voxels of {LEAF} m"
         )
-        draw.text((16, 8), text, fill="black", font=font)
+        draw.text((14, 6), text, fill="black", font=font)
         return image
 
     if args.frame is not None:
@@ -192,7 +192,7 @@ def main() -> None:
         append_images=frames[1:],
         duration=round(1000 / FPS),
         loop=0,
-        quality=55,
+        quality=42,
         method=6,
     )
     print(args.out, f"{args.out.stat().st_size / 1e6:.2f} MB")
