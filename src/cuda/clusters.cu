@@ -230,7 +230,8 @@ Status ClusterFinder::run(DeviceSpan<const Point4> points, const ClusterConfig& 
     if (n == 0) {
         return Status::success();
     }
-    Status status = grid_.build(points, detail::grid_cells(config), stream);
+    Status status =
+        grid_.build(points, detail::grid_cells(config.radius, config.axis_bits), stream);
     if (!status.ok()) {
         return status;
     }

@@ -34,6 +34,14 @@ public:
             error_ = cudaMemsetAsync(device, byte, count * sizeof(T), stream_);
         }
     }
+    // Copies one value to the device. `pinned` must not change before the stream reads it.
+    template <class T>
+    void upload(T* device, T* pinned, const T& value) {
+        if (error_ == cudaSuccess) {
+            *pinned = value;
+            error_ = cudaMemcpyAsync(device, pinned, sizeof(T), cudaMemcpyHostToDevice, stream_);
+        }
+    }
     // Copies to host memory and waits for the stream.
     template <class T>
     void download(T* host, const T* device, std::size_t count) {

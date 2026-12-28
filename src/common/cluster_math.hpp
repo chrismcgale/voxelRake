@@ -13,8 +13,8 @@ namespace voxelrake::detail {
 // Two points within the radius must be in the same cell or in cells that touch. The distance test
 // and the cell numbers are rounded. With 13 bits, a cell number has an error of less than 2^-11
 // cells, so a cell that is 2^-9 larger than the radius is sufficient.
-HOST_DEVICE_INLINE VoxelConfig grid_cells(const ClusterConfig& config) {
-    return {config.radius * (1.0F + 0x1p-9F), config.axis_bits};
+HOST_DEVICE_INLINE VoxelConfig grid_cells(float radius, std::uint32_t axis_bits) {
+    return {radius * (1.0F + 0x1p-9F), axis_bits};
 }
 
 HOST_DEVICE_INLINE bool within(const Point4& a, const Point4& b, float squared_radius) {
@@ -29,10 +29,12 @@ HOST_DEVICE_INLINE bool within(const Point4& a, const Point4& b, float squared_r
 struct CellStep {
     std::int8_t x, y, z;
 };
-HOST_DEVICE_INLINE CellStep earlier_cell(int k) {  // k: 0 to 12
+HOST_DEVICE_INLINE CellStep near_cell(int k) {  // k: 0 to 26; 13 is the cell itself
     return {static_cast<std::int8_t>(k % 3 - 1), static_cast<std::int8_t>(k / 3 % 3 - 1),
             static_cast<std::int8_t>(k / 9 - 1)};
 }
+
+HOST_DEVICE_INLINE CellStep earlier_cell(int k) { return near_cell(k); }  // k: 0 to 12
 
 // The key of cell + step, or kRejectedKey if it is out of the range.
 HOST_DEVICE_INLINE std::uint64_t neighbour_key(const Cell& cell, const CellStep& step,

@@ -35,7 +35,7 @@ Status ClusterFinder::run(std::span<const Point4> points, const ClusterConfig& c
         return Status::capacity(kNoCluster);
     }
     const auto n = static_cast<std::uint32_t>(points.size());
-    const VoxelConfig cells = detail::grid_cells(config);
+    const VoxelConfig cells = detail::grid_cells(config.radius, config.axis_bits);
     entries_.resize(n);
     for (std::uint32_t i = 0; i < n; ++i) {
         entries_[i] = {make_key(points[i], cells).key, i};
