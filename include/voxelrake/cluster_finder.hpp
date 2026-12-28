@@ -27,6 +27,7 @@ public:
     // Device output of the last run, valid until the next run.
     DeviceSpan<const std::uint32_t> labels() const { return labels_.first(points_); }
     DeviceSpan<const std::uint32_t> counts() const { return cluster_counts_.first(clusters_); }
+    void clear() { points_ = clusters_ = 0; }  // forgets the output of the last run
 
 private:
     ClusterLimits limits_;

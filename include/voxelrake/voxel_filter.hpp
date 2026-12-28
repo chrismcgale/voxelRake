@@ -9,18 +9,13 @@
 #include "voxelrake/primitives.hpp"
 #include "voxelrake/status.hpp"
 #include "voxelrake/voxel_key.hpp"
+#include "voxelrake/voxel_stats.hpp"
 
 namespace voxelrake {
 
 struct VoxelLimits {
     std::uint32_t max_points;
     std::uint32_t max_voxels;
-};
-
-struct VoxelStats {
-    std::uint32_t voxels;        // occupied voxels, also when they do not fit
-    std::uint32_t non_finite;    // rejected points with NaN or infinity
-    std::uint32_t out_of_range;  // rejected points outside of the key range
 };
 
 class VoxelFilter {

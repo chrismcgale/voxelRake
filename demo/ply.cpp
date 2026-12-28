@@ -56,3 +56,12 @@ void write_voxels_ply(const std::filesystem::path& path, std::span<const Point4>
         put(file, cell_of_key(keys[i], axis_bits));
     }
 }
+
+void write_labels_ply(const std::filesystem::path& path, std::span<const Point4> points,
+                      std::span<const std::uint32_t> labels) {
+    std::ofstream file = open_ply(path, points.size(), "property uint label\n");
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        put_position(file, points[i]);
+        put(file, labels[i]);
+    }
+}

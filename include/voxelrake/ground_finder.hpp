@@ -19,6 +19,7 @@ public:
     Status select(DeviceSpan<const Point4> points, const GroundPlane& plane, float min_height,
                   float max_height, cudaStream_t stream) noexcept;
     DeviceSpan<const Point4> selected() const { return selected_.first(selected_count_); }
+    void clear() { selected_count_ = 0; }  // forgets the output of the last run
 
 private:
     std::uint32_t max_points_;

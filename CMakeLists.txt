@@ -20,7 +20,8 @@ target_compile_options(host_warnings INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Wall -
 
 # Reference backend and readers. They need no CUDA.
 add_library(${PROJECT_NAME}_host STATIC src/cpu/status.cpp src/cpu/voxel_filter.cpp
-                                         src/cpu/ground.cpp src/cpu/clusters.cpp src/cpu/boxes.cpp)
+                                         src/cpu/ground.cpp src/cpu/clusters.cpp src/cpu/boxes.cpp
+                                         src/cpu/object_detector.cpp)
 target_include_directories(${PROJECT_NAME}_host PUBLIC include)
 target_link_libraries(${PROJECT_NAME}_host PRIVATE host_warnings)
 # The CPU and the GPU must round each float operation in the same way. See src/common.
@@ -44,7 +45,8 @@ if(VR_CUDA)
     add_library(${PROJECT_NAME} STATIC src/cuda/buffer.cpp src/cuda/scan.cu src/cuda/reduce.cu
                                        src/cuda/radix_sort.cu src/cuda/voxel_filter.cu
                                        src/cuda/ground.cu src/cuda/neighbour_grid.cu
-                                       src/cuda/clusters.cu src/cuda/boxes.cu)
+                                       src/cuda/clusters.cu src/cuda/boxes.cu
+                                       src/cuda/object_detector.cpp)
     set_source_files_properties(src/cuda/ground.cu src/cuda/clusters.cu src/cuda/boxes.cu
                                 PROPERTIES COMPILE_OPTIONS --fmad=false)
     target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_host CUDA::cudart

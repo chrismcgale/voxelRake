@@ -22,6 +22,7 @@ public:
 
     // Pinned host memory, one box for each cluster. Valid until the next run.
     std::span<const ObjectBox> boxes() const { return {host_boxes_.data(), clusters_}; }
+    void clear() { clusters_ = 0; }  // forgets the output of the last run
 
 private:
     BoxLimits limits_;

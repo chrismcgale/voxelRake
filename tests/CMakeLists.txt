@@ -9,7 +9,8 @@ catch_discover_tests(host_tests PROPERTIES LABELS host)
 
 if(VR_CUDA)
     add_executable(gpu_tests gpu/test_primitives.cpp gpu/test_voxel_filter.cpp gpu/test_ground.cpp
-                             gpu/test_clusters.cpp gpu/test_boxes.cpp)
+                             gpu/test_clusters.cpp gpu/test_boxes.cpp
+                             gpu/test_object_detector.cpp)
     target_include_directories(gpu_tests PRIVATE .)
     target_link_libraries(gpu_tests PRIVATE ${PROJECT_NAME} ${PROJECT_NAME}_io host_warnings
                                             Catch2::Catch2WithMain)
