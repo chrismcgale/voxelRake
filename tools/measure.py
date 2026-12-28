@@ -3,6 +3,7 @@
 
     tools/measure.py scaling   native, CUB and CPU against the input size (approximately 5 min)
     tools/measure.py latency   the voxel filter in a tight loop and at 10 Hz (approximately 15 min)
+    tools/measure.py detector  the object detector and its stages, GPU and CPU (approximately 8 min)
     tools/measure.py tail      one changed condition at a time, at 10 Hz (approximately 25 min)
     tools/measure.py stalls    small kernels after pauses of random length (approximately 15 min)
 
@@ -45,10 +46,14 @@ def scaling_cases() -> list[dict]:
 
 
 def voxel(impl: str, *extra: str) -> list[str]:
+    return on_scan("voxel", impl, *extra)
+
+
+def on_scan(operation: str, impl: str, *extra: str) -> list[str]:
     scan = sorted(SCANS.glob("*.bin"))
     if not scan:
         sys.exit("no scans: run tools/fetch_boreas.sh first")
-    return ["--op", "voxel", "--impl", impl, "--scan", str(scan[0]), *extra]
+    return ["--op", operation, "--impl", impl, "--scan", str(scan[0]), *extra]
 
 
 def latency_cases() -> list[dict]:
@@ -62,6 +67,19 @@ def latency_cases() -> list[dict]:
             tight = ["--warmup", "100", "--runs", "600", "--samples"]
             cases.append({"case": f"tight/{name}", "args": voxel(impl, *extra, *tight)})
             cases.append({"case": f"paced/{name}", "args": voxel(impl, *extra, *PACED)})
+    return cases
+
+
+def detector_cases() -> list[dict]:
+    """Each stage alone in a tight loop, and the full detector in both load modes."""
+    cases = []
+    for impl, runs in (("native", ["--warmup", "100", "--runs", "600"]), ("cpu", ["--runs", "40"])):
+        for op in ("voxel", "ground", "clusters", "boxes"):
+            cases.append({"case": f"{op}/{impl}", "args": on_scan(op, impl, *runs)})
+        transfers = ["--transfers"] if impl == "native" else []
+        detect = on_scan("detect", impl, *transfers)
+        cases.append({"case": f"detect/{impl}/tight", "args": [*detect, *runs, "--samples"]})
+        cases.append({"case": f"detect/{impl}/paced", "args": [*detect, *PACED]})
     return cases
 
 
@@ -110,6 +128,7 @@ def run_case(program: Path, case: dict) -> dict:
 STUDIES = {
     "scaling": (scaling_cases, "bench"),
     "latency": (latency_cases, "bench"),
+    "detector": (detector_cases, "bench"),
     "tail": (tail_cases, "bench"),
     "stalls": (stall_cases, "stall_probe"),
 }

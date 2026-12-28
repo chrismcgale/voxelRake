@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Scores the ground plane and the clusters against the labelled boxes of Boreas.
 
-    tools/fetch_boreas.sh ~/.cache/lidar-scans/boreas-objects tools/boreas_objects.txt
-    build/release/demo/detect --points-dir points --out scans.jsonl ~/.cache/lidar-scans/boreas-objects/*.bin
+    scans=~/.cache/lidar-scans/boreas-objects
+    tools/fetch_boreas.sh $scans tools/boreas_objects.txt
+    mkdir points && build/release/demo/detect --points-dir points --out scans.jsonl $scans/*.bin
     tools/score_objects.py scans.jsonl points
 
 The settings of the detector were selected on 14 of the 100 scans (DESIGN). The default is to score
@@ -135,7 +136,9 @@ def main() -> None:
         print(f"{name:32s}", "  ".join(f"{k} {v}" for k, v in values.items()))
     if args.out:
         args.out.write_text(
-            json.dumps({"set": args.set, "scans": len(chosen), "settings": settings, **result}, indent=1)
+            json.dumps(
+                {"set": args.set, "scans": len(chosen), "settings": settings, **result}, indent=1
+            )
             + "\n"
         )
 
