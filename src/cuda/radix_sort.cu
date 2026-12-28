@@ -8,8 +8,8 @@
 //     [P * tiles * 256] look-back states: flag in the top 2 bits, count in the low 30 bits
 #include <type_traits>
 
-#include "kernel_util.cuh"
 #include "voxelrake/primitives.hpp"
+#include "work.cuh"
 
 namespace voxelrake {
 namespace detail {
@@ -220,7 +220,9 @@ Status sort(SortPairs<Key>& data, std::uint32_t key_bits, const SortWorkspace& w
         return Status::success();
     }
     if (data.keys.data == nullptr || data.spare_keys.data == nullptr ||
-        (kHasValues && (data.values.data == nullptr || data.spare_values.data == nullptr))) {
+        (kHasValues && (data.values.data == nullptr || data.spare_values.data == nullptr)) ||
+        overlap(data.keys.data, n, data.spare_keys.data, n) ||
+        (kHasValues && overlap(data.values.data, n, data.spare_values.data, n))) {
         return Status::invalid_argument();
     }
 
@@ -229,29 +231,24 @@ Status sort(SortPairs<Key>& data, std::uint32_t key_bits, const SortWorkspace& w
     std::uint32_t* const digit_starts = tile_counters + passes;
     std::uint32_t* const states = digit_starts + std::size_t{passes} * kDigits;
     const std::size_t words = passes * (1 + kDigits + std::size_t{tiles} * kDigits);
-    if (const cudaError_t error =
-            cudaMemsetAsync(tile_counters, 0, words * sizeof(std::uint32_t), stream);
-        error != cudaSuccess) {
-        return Status::device(error);
-    }
+    Work work(stream);
+    work.fill_bytes(tile_counters, 0, words);
     constexpr std::uint32_t kMaxCountBlocks = 256;
     const std::uint32_t count_blocks = std::min(blocks_for(n, kThreads * 16), kMaxCountBlocks);
-    digit_count_kernel<<<count_blocks, kThreads, 0, stream>>>(data.keys.data, n, key_bits,
-                                                              digit_starts);
-    digit_start_kernel<<<passes, kThreads, 0, stream>>>(digit_starts);
+    work.launch(count_blocks, digit_count_kernel<Key>, data.keys.data, n, key_bits, digit_starts);
+    work.launch(passes, digit_start_kernel, digit_starts);
     for (std::uint32_t p = 0; p < passes; ++p) {
         const std::uint32_t shift = p * kDigitBits;
         const std::uint32_t mask = (1U << std::min(kDigitBits, key_bits - shift)) - 1;
-        sort_pass_kernel<Key, kHasValues><<<tiles, kThreads, 0, stream>>>(
-            data.keys.data, data.values.data, data.spare_keys.data, data.spare_values.data, n,
-            shift, mask, tile_counters + p, digit_starts + p * kDigits,
-            states + std::size_t{p} * tiles * kDigits);
+        work.launch(tiles, sort_pass_kernel<Key, kHasValues>, data.keys.data, data.values.data,
+                    data.spare_keys.data, data.spare_values.data, n, shift, mask, tile_counters + p,
+                    digit_starts + p * kDigits, states + std::size_t{p} * tiles * kDigits);
         std::swap(data.keys, data.spare_keys);
         std::swap(data.values, data.spare_values);
     }
     data.keys.size = n;
     data.values.size = kHasValues ? n : 0;
-    return launch_status();
+    return work.status();
 }
 
 std::uint32_t counter_words(std::uint32_t max_elements, std::uint32_t passes) {

@@ -92,7 +92,7 @@ public:
         } else if (operation_ == "reduce") {
             require(reduce_sum<u32>(in_.span(), scalar_.data(), reduce_workspace_, stream));
         } else {
-            require(compact<u32>(in_.span(), flags_.data(), out_.span(), scalar_.data(),
+            require(compact<u32>(in_.span(), flags_.span(), out_.span(), scalar_.data(),
                                  scan_workspace_, stream));
         }
     }

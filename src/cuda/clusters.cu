@@ -234,49 +234,45 @@ Status ClusterFinder::run(DeviceSpan<const Point4> points, const ClusterConfig& 
     if (!status.ok()) {
         return status;
     }
-    const std::size_t bytes = std::size_t{n} * sizeof(std::uint32_t);
-    cudaMemsetAsync(device_stats_.data(), 0, sizeof(ClusterStats), stream);
-    cudaMemsetAsync(root_counts_.data(), 0, bytes, stream);
-    cudaMemsetAsync(root_first_.data(), 0xff, bytes, stream);
+    detail::Work work(stream);
+    work.fill_bytes(device_stats_.data(), 0, 1);
+    work.fill_bytes(root_counts_.data(), 0, n);
+    work.fill_bytes(root_first_.data(), 0xff, n);
     const GridView& grid = grid_.view();
     const float squared_radius = config.radius * config.radius;
     const detail::Graph graph{degrees_.data(), first_edges_.data(), edges_.data(),
                               limits_.max_pairs};
     ClusterStats* const device_stats = device_stats_.data();
     const std::uint32_t blocks = detail::blocks_for(n, detail::kThreads);
-    detail::count_edges_kernel<<<blocks, detail::kThreads, 0, stream>>>(
-        grid, squared_radius, graph, grid_.device_rejected(), device_stats);
+    work.launch(blocks, detail::count_edges_kernel, grid, squared_radius, graph,
+                grid_.device_rejected(), device_stats);
+    if (!work.ok()) {
+        return work.status();
+    }
     status = detail::launch_scan<false>(detail::Degree{degrees_.data()}, first_edges_.data(), n,
                                         scan_workspace_, stream);
     if (!status.ok()) {
         return status;
     }
-    detail::fill_edges_kernel<<<blocks, detail::kThreads, 0, stream>>>(
-        grid, squared_radius, graph, parents_.data(), device_stats);
-    detail::join_edges_kernel<<<blocks, detail::kThreads, 0, stream>>>(n, graph, parents_.data(),
-                                                                       device_stats);
-    detail::find_roots_kernel<<<blocks, detail::kThreads, 0, stream>>>(
-        grid, parents_.data(), limits_.max_pairs, roots_.data(), root_counts_.data(),
-        root_first_.data(), device_stats);
+    work.launch(blocks, detail::fill_edges_kernel, grid, squared_radius, graph, parents_.data(),
+                device_stats);
+    work.launch(blocks, detail::join_edges_kernel, n, graph, parents_.data(), device_stats);
+    work.launch(blocks, detail::find_roots_kernel, grid, parents_.data(), limits_.max_pairs,
+                roots_.data(), root_counts_.data(), root_first_.data(), device_stats);
+    if (!work.ok()) {
+        return work.status();
+    }
     const detail::ClusterHead head{roots_.data(), root_counts_.data(), root_first_.data(),
                                    device_stats,  config.min_points,   limits_.max_pairs};
     status = detail::launch_scan<true>(head, numbers_.data(), n, scan_workspace_, stream);
     if (!status.ok()) {
         return status;
     }
-    detail::label_kernel<<<blocks, detail::kThreads, 0, stream>>>(
-        n, head, numbers_.data(), labels_.data(), cluster_counts_.data(), device_stats);
-    status = detail::launch_status();
-    if (!status.ok()) {
-        return status;
-    }
-    cudaError_t error = cudaMemcpyAsync(host_stats_.data(), device_stats, sizeof(ClusterStats),
-                                        cudaMemcpyDeviceToHost, stream);
-    if (error == cudaSuccess) {
-        error = cudaStreamSynchronize(stream);
-    }
-    if (error != cudaSuccess) {
-        return Status::device(error);
+    work.launch(blocks, detail::label_kernel, n, head, numbers_.data(), labels_.data(),
+                cluster_counts_.data(), device_stats);
+    work.download(host_stats_.data(), device_stats, 1);
+    if (!work.ok()) {
+        return work.status();
     }
     stats = host_stats_[0];
     if (stats.pairs > limits_.max_pairs) {

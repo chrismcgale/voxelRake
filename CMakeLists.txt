@@ -1,21 +1,23 @@
 cmake_minimum_required(VERSION 3.25)
 project(voxelrake VERSION 0.1.0 LANGUAGES CXX)
 
+# A project that uses add_subdirectory gets only the library.
 option(VR_CUDA "Build the device library" ON)
-option(VR_CUB "Build the CUB reference for tests and benchmarks" ON)
-option(VR_TESTS "Build the tests (needs Catch2 3)" ON)
-option(VR_TOOLS "Build the demo and the benchmark" ON)
+option(VR_CUB "Build the CUB reference for tests and benchmarks" ${PROJECT_IS_TOP_LEVEL})
+option(VR_TESTS "Build the tests (needs Catch2 3)" ${PROJECT_IS_TOP_LEVEL})
+option(VR_TOOLS "Build the demo and the benchmark" ${PROJECT_IS_TOP_LEVEL})
 
-if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-add_library(host_warnings INTERFACE)
-target_compile_options(host_warnings INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>
+add_library(${PROJECT_NAME}_warnings INTERFACE)
+target_compile_options(${PROJECT_NAME}_warnings INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>
                                                $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-Wall>)
 
 # Reference backend and readers. They need no CUDA.
@@ -23,13 +25,13 @@ add_library(${PROJECT_NAME}_host STATIC src/cpu/status.cpp src/cpu/voxel_filter.
                                          src/cpu/ground.cpp src/cpu/clusters.cpp src/cpu/boxes.cpp
                                          src/cpu/object_detector.cpp)
 target_include_directories(${PROJECT_NAME}_host PUBLIC include)
-target_link_libraries(${PROJECT_NAME}_host PRIVATE host_warnings)
+target_link_libraries(${PROJECT_NAME}_host PRIVATE ${PROJECT_NAME}_warnings)
 # The CPU and the GPU must round each float operation in the same way. See src/common.
 target_compile_options(${PROJECT_NAME}_host PRIVATE -ffp-contract=off)
 
 add_library(${PROJECT_NAME}_io STATIC io/boreas.cpp io/synthetic.cpp)
 target_include_directories(${PROJECT_NAME}_io PUBLIC io)
-target_link_libraries(${PROJECT_NAME}_io PUBLIC ${PROJECT_NAME}_host PRIVATE host_warnings)
+target_link_libraries(${PROJECT_NAME}_io PUBLIC ${PROJECT_NAME}_host PRIVATE ${PROJECT_NAME}_warnings)
 
 if(VR_CUDA)
     # Volta to Ampere, Jetson Orin, and the newest consumer cards. Override it for a faster build.
@@ -50,12 +52,12 @@ if(VR_CUDA)
     set_source_files_properties(src/cuda/ground.cu src/cuda/clusters.cu src/cuda/boxes.cu
                                 PROPERTIES COMPILE_OPTIONS --fmad=false)
     target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_host CUDA::cudart
-                                          PRIVATE host_warnings)
+                                          PRIVATE ${PROJECT_NAME}_warnings)
 
     if(VR_CUB)
         add_library(${PROJECT_NAME}_cub STATIC src/cub/cub_reference.cu)
         target_include_directories(${PROJECT_NAME}_cub PUBLIC src/cub)
-        target_link_libraries(${PROJECT_NAME}_cub PUBLIC ${PROJECT_NAME} PRIVATE host_warnings)
+        target_link_libraries(${PROJECT_NAME}_cub PUBLIC ${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_warnings)
     endif()
 endif()
 

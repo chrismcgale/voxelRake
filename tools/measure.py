@@ -50,10 +50,13 @@ def voxel(impl: str, *extra: str) -> list[str]:
 
 
 def on_scan(operation: str, impl: str, *extra: str) -> list[str]:
-    scan = sorted(SCANS.glob("*.bin"))
-    if not scan:
+    # Always the first scan of the list: the folder can contain other scans.
+    lines = (ROOT / "tools/boreas_scans.txt").read_text().splitlines()
+    path = next(line.split()[2] for line in lines if not line.startswith("#"))
+    scan = SCANS / Path(path).name
+    if not scan.is_file():
         sys.exit("no scans: run tools/fetch_boreas.sh first")
-    return ["--op", operation, "--impl", impl, "--scan", str(scan[0]), *extra]
+    return ["--op", operation, "--impl", impl, "--scan", str(scan), *extra]
 
 
 def latency_cases() -> list[dict]:

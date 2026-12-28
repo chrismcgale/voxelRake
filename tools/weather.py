@@ -31,8 +31,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from plot_style import ROOT
 
+ROOT = Path(__file__).resolve().parent.parent
 HEIGHT_LIMIT = 0.3  # metres
 TURN_LIMIT = 3.0  # degrees between two scans
 REFERENCE_QUANTILE = 0.05

@@ -1,6 +1,6 @@
 #include "../common/box_math.hpp"
-#include "kernel_util.cuh"
 #include "voxelrake/box_finder.hpp"
+#include "work.cuh"
 
 namespace voxelrake {
 namespace detail {
@@ -126,26 +126,16 @@ Status BoxFinder::run(DeviceSpan<const Point4> points, DeviceSpan<const std::uin
         reinterpret_cast<detail::ClusterHeight*>(heights_.data()), clusters};
     const std::uint32_t cluster_blocks = detail::blocks_for(clusters, detail::kThreads);
     const std::uint32_t point_blocks = detail::blocks_for(points.size, detail::kThreads);
-    detail::clear_boxes_kernel<<<cluster_blocks, detail::kThreads, 0, stream>>>(arrays);
-    if (points.size != 0) {
-        detail::add_extents_kernel<<<point_blocks, detail::kThreads, 0, stream>>>(
-            points.data, labels.data, points.size, directions, arrays);
-        detail::count_edges_kernel<<<point_blocks, detail::kThreads, 0, stream>>>(
-            points.data, labels.data, points.size, directions, edge, arrays);
-    }
-    detail::make_boxes_kernel<<<cluster_blocks, detail::kThreads, 0, stream>>>(directions, arrays,
-                                                                               boxes_.data());
-    if (const Status status = detail::launch_status(); !status.ok()) {
-        return status;
-    }
-    cudaError_t error =
-        cudaMemcpyAsync(host_boxes_.data(), boxes_.data(), clusters * sizeof(ObjectBox),
-                        cudaMemcpyDeviceToHost, stream);
-    if (error == cudaSuccess) {
-        error = cudaStreamSynchronize(stream);
-    }
-    if (error != cudaSuccess) {
-        return Status::device(error);
+    detail::Work work(stream);
+    work.launch(cluster_blocks, detail::clear_boxes_kernel, arrays);
+    work.launch(point_blocks, detail::add_extents_kernel, points.data, labels.data, points.size,
+                directions, arrays);
+    work.launch(point_blocks, detail::count_edges_kernel, points.data, labels.data, points.size,
+                directions, edge, arrays);
+    work.launch(cluster_blocks, detail::make_boxes_kernel, directions, arrays, boxes_.data());
+    work.download(host_boxes_.data(), boxes_.data(), clusters);
+    if (!work.ok()) {
+        return work.status();
     }
     clusters_ = clusters;
     return Status::success();

@@ -1,6 +1,6 @@
 #include "../common/ground_math.hpp"
-#include "kernel_util.cuh"
 #include "voxelrake/ground_finder.hpp"
+#include "work.cuh"
 
 namespace voxelrake {
 namespace detail {
@@ -62,14 +62,6 @@ __global__ void flag_heights_kernel(const Point4* points, std::uint32_t n, Groun
     }
 }
 
-template <class T>
-cudaError_t download(const PinnedBuffer<T>& host, const DeviceBuffer<T>& device,
-                     std::uint32_t count, cudaStream_t stream) {
-    const cudaError_t error = cudaMemcpyAsync(host.data(), device.data(), count * sizeof(T),
-                                              cudaMemcpyDeviceToHost, stream);
-    return error == cudaSuccess ? cudaStreamSynchronize(stream) : error;
-}
-
 }  // namespace
 }  // namespace detail
 
@@ -99,15 +91,13 @@ Status GroundFinder::fit(DeviceSpan<const Point4> points, const GroundConfig& co
         return Status::success();
     }
     auto* const candidates = reinterpret_cast<detail::Candidate*>(candidates_.data());
-    detail::score_planes_kernel<<<config.hypotheses, detail::kThreads, 0, stream>>>(
-        points.data, n, std::min(n, config.score_points), config, candidates);
-    if (const Status status = detail::launch_status(); !status.ok()) {
-        return status;
-    }
-    if (const cudaError_t error = detail::download(
-            host_candidates_, candidates_, config.hypotheses * detail::kCandidateWords, stream);
-        error != cudaSuccess) {
-        return Status::device(error);
+    detail::Work work(stream);
+    work.launch(config.hypotheses, detail::score_planes_kernel, points.data, n,
+                std::min(n, config.score_points), config, candidates);
+    work.download(host_candidates_.data(), candidates_.data(),
+                  std::size_t{config.hypotheses} * detail::kCandidateWords);
+    if (!work.ok()) {
+        return work.status();
     }
     GroundPlane best = detail::best_candidate(
         reinterpret_cast<const detail::Candidate*>(host_candidates_.data()), config.hypotheses);
@@ -117,16 +107,12 @@ Status GroundFinder::fit(DeviceSpan<const Point4> points, const GroundConfig& co
     auto* const moments = reinterpret_cast<detail::Moments*>(moments_.data());
     const auto& sum = *reinterpret_cast<const detail::Moments*>(host_moments_.data());
     for (std::uint32_t pass = 0;; ++pass) {
-        cudaMemsetAsync(moments, 0, sizeof(*moments), stream);
-        detail::add_moments_kernel<<<detail::blocks_for(n, detail::kThreads), detail::kThreads, 0,
-                                     stream>>>(points.data, n, best, config, moments);
-        if (const Status status = detail::launch_status(); !status.ok()) {
-            return status;
-        }
-        if (const cudaError_t error =
-                detail::download(host_moments_, moments_, detail::kMomentWords, stream);
-            error != cudaSuccess) {
-            return Status::device(error);
+        work.fill_bytes(moments, 0, 1);
+        work.launch(detail::blocks_for(n, detail::kThreads), detail::add_moments_kernel,
+                    points.data, n, best, config, moments);
+        work.download(host_moments_.data(), moments_.data(), detail::kMomentWords);
+        if (!work.ok()) {
+            return work.status();
         }
         best.inliers = static_cast<std::uint32_t>(sum.n);
         if (pass == config.refinements || !detail::solve_plane(sum, config, best)) {
@@ -150,20 +136,20 @@ Status GroundFinder::select(DeviceSpan<const Point4> points, const GroundPlane& 
     if (n == 0) {
         return Status::success();
     }
-    detail::flag_heights_kernel<<<detail::blocks_for(n, detail::kThreads), detail::kThreads, 0,
-                                  stream>>>(points.data, n, plane, min_height, max_height,
-                                            flags_.data());
-    Status status = detail::launch_status();
-    if (status.ok()) {
-        status = compact<Point4>(points, flags_.data(), selected_.first(n), count_.data(),
-                                 scan_workspace_, stream);
+    detail::Work work(stream);
+    work.launch(detail::blocks_for(n, detail::kThreads), detail::flag_heights_kernel, points.data,
+                n, plane, min_height, max_height, flags_.data());
+    if (!work.ok()) {
+        return work.status();
     }
+    const Status status = compact<Point4>(points, flags_.first(n), selected_.first(n),
+                                          count_.data(), scan_workspace_, stream);
     if (!status.ok()) {
         return status;
     }
-    if (const cudaError_t error = detail::download(host_count_, count_, 1, stream);
-        error != cudaSuccess) {
-        return Status::device(error);
+    work.download(host_count_.data(), count_.data(), 1);
+    if (!work.ok()) {
+        return work.status();
     }
     selected_count_ = host_count_[0];
     return Status::success();

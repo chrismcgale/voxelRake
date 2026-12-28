@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.25)
+project(consumer LANGUAGES CXX)
+# These names must stay free for the user of the library.
+foreach(name demo bench detect host_tests gpu_tests)
+    add_custom_target(${name})
+endforeach()
+add_subdirectory(${LIBRARY} library)
+if(CMAKE_BUILD_TYPE)
+    message(FATAL_ERROR "the library changed the build type of its user")
+endif()
+add_executable(consumer main.cpp)
+target_link_libraries(consumer PRIVATE voxelrake_host)

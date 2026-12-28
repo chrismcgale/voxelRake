@@ -3,7 +3,7 @@
 #include <bit>
 
 #include "grid_lookup.cuh"
-#include "kernel_util.cuh"
+#include "work.cuh"
 
 namespace voxelrake {
 namespace detail {
@@ -95,27 +95,21 @@ Status NeighbourGrid::build(DeviceSpan<const Point4> points, const VoxelConfig& 
     const std::uint32_t n = points.size;
     // A smaller cloud uses a smaller part of the table, so the clear costs less.
     const std::uint32_t slot_count = detail::slots_for(n);
-    cudaError_t error = cudaMemsetAsync(rejected_.data(), 0, sizeof(std::uint32_t), stream);
-    if (error == cudaSuccess) {
-        static_assert(kRejectedKey == ~std::uint64_t{0});
-        error = cudaMemsetAsync(slots_.data(), 0xff, slot_count * sizeof(std::uint64_t), stream);
-    }
-    if (error != cudaSuccess) {
-        return Status::device(error);
-    }
+    static_assert(kRejectedKey == ~std::uint64_t{0});
+    detail::Work work(stream);
+    work.fill_bytes(rejected_.data(), 0, 1);
+    work.fill_bytes(slots_.data(), 0xff, slot_count);
     SortPairs<std::uint64_t> sorted{keys_.first(n), spare_keys_.first(n), order_.first(n),
                                     spare_order_.first(n)};
     const std::uint32_t blocks = detail::blocks_for(n, detail::kThreads);
-    if (n != 0) {
-        detail::cell_keys_kernel<<<blocks, detail::kThreads, 0, stream>>>(
-            points.data, n, cells, keys_.data(), order_.data(), rejected_.data());
-        Status status = detail::launch_status();
-        if (status.ok()) {
-            status = radix_sort(sorted, sort_bits(cells), sort_workspace_, stream);
-        }
-        if (!status.ok()) {
-            return status;
-        }
+    work.launch(blocks, detail::cell_keys_kernel, points.data, n, cells, keys_.data(),
+                order_.data(), rejected_.data());
+    if (!work.ok()) {
+        return work.status();
+    }
+    if (const Status status = radix_sort(sorted, sort_bits(cells), sort_workspace_, stream);
+        !status.ok()) {
+        return status;
     }
     const GridView view{sorted_.data(),
                         sorted.keys.data,
@@ -125,16 +119,13 @@ Status NeighbourGrid::build(DeviceSpan<const Point4> points, const VoxelConfig& 
                         slot_count - 1,
                         n,
                         cells};
-    if (n != 0) {
-        detail::fill_table_kernel<<<blocks, detail::kThreads, 0, stream>>>(
-            points.data, view, sorted_.data(), slots_.data(), ranges_.data());
-        detail::close_ranges_kernel<<<blocks, detail::kThreads, 0, stream>>>(view, ranges_.data());
-    }
-    const Status status = detail::launch_status();
-    if (status.ok()) {
+    work.launch(blocks, detail::fill_table_kernel, points.data, view, sorted_.data(), slots_.data(),
+                ranges_.data());
+    work.launch(blocks, detail::close_ranges_kernel, view, ranges_.data());
+    if (work.ok()) {
         view_ = view;
     }
-    return status;
+    return work.status();
 }
 
 }  // namespace voxelrake

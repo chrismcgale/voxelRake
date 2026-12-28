@@ -77,9 +77,9 @@ Status reduce_max(DeviceSpan<const float> in, float* device_result,
 
 // Copies in[i] to `out` for each i with flags[i] != 0, in the input order, and writes the number of
 // copies to *device_count. `out` must hold in.size elements, so that no element can be lost.
-// `out` must not overlap `in`. T: std::uint32_t or Point4.
+// kInvalidArgument: flags.size is not in.size, or `out` overlaps `in`. T: std::uint32_t or Point4.
 template <class T>
-Status compact(DeviceSpan<const T> in, const std::uint8_t* flags, DeviceSpan<T> out,
+Status compact(DeviceSpan<const T> in, DeviceSpan<const std::uint8_t> flags, DeviceSpan<T> out,
                std::uint32_t* device_count, const ScanWorkspace& workspace,
                cudaStream_t stream) noexcept;
 
@@ -99,7 +99,7 @@ struct SortPairs {
 };
 
 // Stable ascending sort by the low key_bits bits. It uses ceil(key_bits / 8) passes.
-// Key: std::uint32_t or std::uint64_t.
+// Key: std::uint32_t or std::uint64_t. kInvalidArgument: a buffer overlaps its spare buffer.
 template <class Key>
 Status radix_sort(SortKeys<Key>& data, std::uint32_t key_bits, const SortWorkspace& workspace,
                   cudaStream_t stream) noexcept;

@@ -24,7 +24,7 @@ public:
 
     // Filters `points` and waits for the result. It does not allocate.
     // kCapacity: there are more points or more voxels than the limits; `required` gives the number.
-    // If the voxels do not fit, stats is valid, but the output is not complete: do not use it.
+    // If the voxels do not fit, stats is valid and there is no output.
     Status run(DeviceSpan<const Point4> points, const VoxelConfig& config, cudaStream_t stream,
                VoxelStats& stats) noexcept;
 

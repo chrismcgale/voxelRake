@@ -73,13 +73,11 @@ __global__ void centroid_kernel(VoxelConfig config, VoxelArrays out, const Voxel
 Status launch_make_keys(DeviceSpan<const Point4> points, const VoxelConfig& config,
                         std::uint64_t* keys, std::uint32_t* order, VoxelStats* stats,
                         cudaStream_t stream) {
-    if (const cudaError_t error = cudaMemsetAsync(stats, 0, sizeof(*stats), stream);
-        error != cudaSuccess) {
-        return Status::device(error);
-    }
-    make_keys_kernel<<<blocks_for(points.size, kThreads), kThreads, 0, stream>>>(
-        points.data, points.size, config, keys, order, stats);
-    return launch_status();
+    Work work(stream);
+    work.fill_bytes(stats, 0, 1);
+    work.launch(blocks_for(points.size, kThreads), make_keys_kernel, points.data, points.size,
+                config, keys, order, stats);
+    return work.status();
 }
 
 Status launch_voxel_means(DeviceSpan<const Point4> points, const VoxelConfig& config,
@@ -87,29 +85,21 @@ Status launch_voxel_means(DeviceSpan<const Point4> points, const VoxelConfig& co
                           const std::uint32_t* voxel_numbers, const VoxelArrays& out,
                           VoxelStats* stats, cudaStream_t stream) {
     const std::uint32_t most_voxels = std::min(points.size, out.max_voxels);
-    if (most_voxels != 0) {
-        cudaMemsetAsync(out.offset_sums, 0, std::size_t{most_voxels} * 3 * sizeof(std::int64_t),
-                        stream);
-        cudaMemsetAsync(out.counts, 0, std::size_t{most_voxels} * sizeof(std::uint32_t), stream);
-    }
-    add_points_kernel<<<blocks_for(points.size, kThreads), kThreads, 0, stream>>>(
-        points.data, points.size, config, sorted_keys, order, voxel_numbers, out, stats);
-    if (most_voxels != 0) {
-        centroid_kernel<<<blocks_for(most_voxels, kThreads), kThreads, 0, stream>>>(config, out,
-                                                                                    stats);
-    }
-    return launch_status();
+    Work work(stream);
+    work.fill_bytes(out.offset_sums, 0, std::size_t{most_voxels} * 3);
+    work.fill_bytes(out.counts, 0, most_voxels);
+    work.launch(blocks_for(points.size, kThreads), add_points_kernel, points.data, points.size,
+                config, sorted_keys, order, voxel_numbers, out, stats);
+    work.launch(blocks_for(most_voxels, kThreads), centroid_kernel, config, out, stats);
+    return work.status();
 }
 
 Status finish_voxels(const VoxelStats* device_stats, VoxelStats* pinned_stats,
                      std::uint32_t max_voxels, cudaStream_t stream, VoxelStats& stats) {
-    cudaError_t error = cudaMemcpyAsync(pinned_stats, device_stats, sizeof(VoxelStats),
-                                        cudaMemcpyDeviceToHost, stream);
-    if (error == cudaSuccess) {
-        error = cudaStreamSynchronize(stream);
-    }
-    if (error != cudaSuccess) {
-        return Status::device(error);
+    Work work(stream);
+    work.download(pinned_stats, device_stats, 1);
+    if (!work.ok()) {
+        return work.status();
     }
     stats = *pinned_stats;
     return stats.voxels > max_voxels ? Status::capacity(stats.voxels) : Status::success();
@@ -174,7 +164,7 @@ Status VoxelFilter::run(DeviceSpan<const Point4> points, const VoxelConfig& conf
     }
     status = detail::finish_voxels(device_stats_.data(), host_stats_.data(), limits_.max_voxels,
                                    stream, stats);
-    voxels_ = std::min(stats.voxels, limits_.max_voxels);
+    voxels_ = status.ok() ? stats.voxels : 0;
     return status;
 }
 
