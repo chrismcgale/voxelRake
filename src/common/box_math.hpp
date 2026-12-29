@@ -58,7 +58,11 @@ HOST_DEVICE_INLINE bool near_edge(const PlanePoint& p, const Extent& e, std::int
     return e.max_u - p.u <= edge || p.u - e.min_u <= edge || e.max_v - p.v <= edge ||
            p.v - e.min_v <= edge;
 }
+// 0 for a cluster without points: the product of its limits does not fit in 64 bits.
 HOST_DEVICE_INLINE std::int64_t area(const Extent& e) {
+    if (e.max_u < e.min_u) {
+        return 0;
+    }
     return (std::int64_t{e.max_u} - e.min_u) * (std::int64_t{e.max_v} - e.min_v);
 }
 
