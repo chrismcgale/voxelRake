@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Tests of the measures in weather.py, on synthetic records with a known motion.
+"""Tests of weather.py and score_odometry.py, on synthetic records with a known motion.
 
 python3 tools/test_weather.py
 """
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
-from weather import analyse, failures, make_reference, rotation
+from poses import rotation
+from score_odometry import score
+from weather import analyse, failures, make_reference
 
 HEIGHT = 2.1  # metres from the road to the sensor
 
@@ -34,6 +39,40 @@ def drive(scans: int, seed: int, snow: int = 0, sink: float = 0.0) -> tuple[list
             {"scan": f"{time}.bin", "ground": plane, "inliers": 900, "voxels": 1000, "boxes": boxes}
         )
     return records, poses
+
+
+def odometry_score(scale: float) -> dict:
+    """The score of a path of 900 m that has the correct shape and a wrong scale."""
+    poses, lines = {}, []
+    first = None
+    for k in range(900):
+        pose = np.eye(4)
+        pose[:3, :3] = rotation(0.01 * np.sin(k), 0, 0.002 * k)
+        pose[:3, 3] = [500 * np.sin(0.002 * k), 500 * (1 - np.cos(0.002 * k)), 0]
+        poses[k] = (pose[:3, :3], pose[:3, 3])
+        first = pose if first is None else first
+        found = np.linalg.inv(first) @ pose
+        found[:3, 3] *= scale
+        lines.append(json.dumps({"scan": str(k), "pose": found[:3].ravel().tolist(), "tracked": 1}))
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "result.jsonl"
+        path.write_text("\n".join(lines))
+        return score(poses, path)
+
+
+class OdometryScoreTest(unittest.TestCase):
+    def test_a_correct_path_has_no_error(self):
+        result = odometry_score(1.0)
+        self.assertLess(result["100_to_800m"]["shift_percent"], 1e-3)
+        self.assertLess(result["100_to_800m"]["turn_deg_per_100m"], 1e-3)
+        self.assertLess(result["end_error_m"], 1e-3)
+
+    def test_a_scale_error_of_2_percent_gives_2_percent(self):
+        result = odometry_score(1.02)
+        self.assertAlmostEqual(result["10m"]["shift_percent"], 2.0, places=2)
+        # The chord of a curve is shorter than its length.
+        self.assertGreater(result["100_to_800m"]["shift_percent"], 1.8)
+        self.assertLess(result["100_to_800m"]["shift_percent"], 2.0)
 
 
 class WeatherTest(unittest.TestCase):

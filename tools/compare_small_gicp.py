@@ -18,9 +18,10 @@ from pathlib import Path
 
 import numpy as np
 import small_gicp
+from poses import read_poses
 from score_odometry import angle, as_matrix
-from weather import ROOT, read_poses
 
+ROOT = Path(__file__).resolve().parent.parent
 LEAF, MAP_LEAF = 0.5, 1.0  # metres, as in OdometryConfig
 MIN_RANGE, MAX_RANGE = 2.5, 120.0
 

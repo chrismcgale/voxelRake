@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Runs the detector on complete Boreas drives and reports where each method fails.
 
-    tools/weather.py run drives.txt out/      runs `detect` on each drive (GPU)
+    tools/weather.py run drives.txt out/      runs `detect` and `odometry` on each drive (GPU)
     tools/weather.py report out/              writes out/summary.json and out/failures.csv
+    tools/weather.py report --times out/      also the times: only from a quiet machine
 
 drives.txt has one drive on each line: condition, name, directory of the scans, file of the poses
 (applanix/lidar_poses.csv). Empty lines and lines with # are ignored.
@@ -19,6 +20,8 @@ objects  A real object is still there 0.1 s later. A cluster is "repeated" if th
          also repeat badly on a dry day, so one value alone says little. A scan fails if its
          repeated share is below the 5th percentile of the reference drive.
 
+odometry The pose of each scan is compared with the reference poses. See score_odometry.py.
+
 The reference drive is the first drive in the list with the condition "sun". By this definition,
 5 % of its own scans fail the test for objects.
 """
@@ -31,6 +34,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from poses import read_poses
+from score_odometry import score
 
 ROOT = Path(__file__).resolve().parent.parent
 HEIGHT_LIMIT = 0.3  # metres
@@ -66,30 +71,7 @@ def read_drives(path: Path) -> list[Drive]:
     return drives
 
 
-def rotation(roll: float, pitch: float, yaw: float) -> np.ndarray:
-    """From the sensor to east, north, up: C1(roll) C2(pitch) C3(yaw), section 6 of the paper."""
-    (cr, cp, cy), (sr, sp, sy) = np.cos([roll, pitch, yaw]), np.sin([roll, pitch, yaw])
-    about_x = np.array([[1, 0, 0], [0, cr, sr], [0, -sr, cr]])
-    about_y = np.array([[cp, 0, -sp], [0, 1, 0], [sp, 0, cp]])
-    about_z = np.array([[cy, sy, 0], [-sy, cy, 0], [0, 0, 1]])
-    return about_x @ about_y @ about_z
-
-
-def read_poses(path: Path) -> dict[int, tuple[np.ndarray, np.ndarray]]:
-    """Time in microseconds to rotation and position. Rows that are not finite are left out."""
-    poses = {}
-    with path.open() as file:
-        for row in csv.DictReader(file):
-            values = [
-                float(row[k])
-                for k in ("roll", "pitch", "heading", "easting", "northing", "altitude")
-            ]
-            if np.isfinite(values).all():
-                poses[int(row["GPSTime"])] = (rotation(*values[:3]), np.array(values[3:]))
-    return poses
-
-
-def run(drives: list[Drive], out: Path, program: Path) -> None:
+def run(drives: list[Drive], out: Path, programs: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for drive in drives:
         scans = sorted(drive.scans.glob("*.bin"), key=lambda p: int(p.stem))
@@ -98,10 +80,12 @@ def run(drives: list[Drive], out: Path, program: Path) -> None:
         names = out / f"{drive.name}.txt"
         names.write_text("".join(f"{s}\n" for s in scans))
         result = out / f"{drive.name}.jsonl"
-        code = subprocess.run([program, "--list", names, "--out", result]).returncode
+        code = subprocess.run([programs / "detect", "--list", names, "--out", result]).returncode
         if code not in (0, 2):  # 2: some scans have an error line, and the report counts them
             raise SystemExit(f"detect failed on {drive.name}")
-        print(f"{drive.name}: {len(scans)} scans")
+        with (out / f"{drive.name}.odometry.jsonl").open("w") as file:
+            subprocess.run([programs / "odometry", *scans], check=True, stdout=file)
+        print(f"{drive.name}: {len(scans)} scans", flush=True)
     (out / "drives.json").write_text(
         json.dumps([{k: str(v) for k, v in vars(d).items()} for d in drives], indent=1) + "\n"
     )
@@ -221,18 +205,28 @@ def summarise(drive: dict, rows: list[dict], reference: Reference) -> dict:
     }
 
 
-def report(folder: Path) -> list[dict]:
+def report(folder: Path, times: bool = False) -> list[dict]:
     drives = json.loads((folder / "drives.json").read_text())
-    analysed = []
+    analysed, odometry, tracks = [], [], []
     for drive in drives:
         lines = (folder / f"{drive['name']}.jsonl").read_text().splitlines()[1:]
         records = [json.loads(line) for line in lines]
-        analysed.append((drive, analyse(records, read_poses(Path(drive["poses"])))))
+        poses = read_poses(Path(drive["poses"]))
+        analysed.append((drive, analyse(records, poses)))
+        path = folder / f"{drive['name']}.odometry.jsonl"
+        odometry.append(score(poses, path))
+        tracks.append([json.loads(line) for line in path.read_text().splitlines()])
     sunny = [rows for drive, rows in analysed if drive["condition"] == "sun"]
     if not sunny:
         raise SystemExit('the reference needs a drive with the condition "sun"')
     reference = make_reference(sunny[0])
     summary = [summarise(drive, rows, reference) for drive, rows in analysed]
+    for drive, motion, track in zip(summary, odometry, tracks, strict=True):
+        drive["odometry"] = {k: v for k, v in motion.items() if k not in ("along_m", "error_m")}
+        if times:
+            drive["odometry"]["ms"] = spread(track, "ms")
+        else:
+            del drive["ms"]
     (folder / "summary.json").write_text(
         json.dumps({"reference": vars(reference), "drives": summary}, indent=1) + "\n"
     )
@@ -255,13 +249,15 @@ def main() -> None:
     runner = commands.add_parser("run")
     runner.add_argument("drives", type=Path)
     runner.add_argument("out", type=Path)
-    runner.add_argument("--bin", type=Path, default=ROOT / "build/release/demo/detect")
-    commands.add_parser("report").add_argument("out", type=Path)
+    runner.add_argument("--bin", type=Path, default=ROOT / "build/release/demo")
+    reporter = commands.add_parser("report")
+    reporter.add_argument("out", type=Path)
+    reporter.add_argument("--times", action="store_true")
     args = parser.parse_args()
     if args.command == "run":
         run(read_drives(args.drives), args.out, args.bin)
     else:
-        for drive in report(args.out):
+        for drive in report(args.out, args.times):
             print(json.dumps(drive))
 
 

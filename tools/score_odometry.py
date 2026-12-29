@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 import numpy as np
-from weather import read_poses
+from poses import read_poses
 
 DISTANCES = (10, 20, 50)
 LONG_DISTANCES = range(100, 801, 100)

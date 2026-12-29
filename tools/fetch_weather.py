@@ -5,8 +5,8 @@
     tools/weather.py run ~/.cache/voxelrake-weather/drives.txt out/
 
 Each drive gives 2,000 consecutive scans. I selected the first scan with the poses only: the snow
-part and the rain part each share 94 % or more of their road with the sun part, in the same direction
-(within 10 m, 1.8 km of road).
+part and the rain part each share 94 % or more of their road with the sun part, in the same
+direction (within 10 m, 1.8 km of road).
 
 The files are untrusted input. The script accepts only the names lidar/<time>.bin and
 applanix/lidar_poses.csv, and keeps a file only if its size and its MD5 value agree with the bucket.
