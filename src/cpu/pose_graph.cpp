@@ -246,10 +246,9 @@ public:
         }
         return true;
     }
-    // The first node does not move.
-    void fix_first() {
+    void fix(std::uint32_t node) {
         for (int i = 0; i < 6; ++i) {
-            diagonal_[0][7 * i] += 1e12;
+            diagonal_[node][7 * i] += 1e12;
         }
     }
 
@@ -337,6 +336,7 @@ private:
 }  // namespace
 
 std::uint32_t PoseGraph::add_node(const Pose& pose) {
+    fixed_.push_back(poses_.empty());
     poses_.push_back(pose);
     return static_cast<std::uint32_t>(poses_.size() - 1);
 }
@@ -380,14 +380,21 @@ GraphResult PoseGraph::optimize(std::uint32_t max_iterations) {
             const double s = edge.robust ? robust_scale(squared(linear.error), limit) : 1.0;
             solver.add(edge.a, edge.b, linear, s * s);
         }
-        solver.fix_first();
+        for (std::uint32_t i = 0; i < poses_.size(); ++i) {
+            if (fixed_[i]) {
+                solver.fix(i);
+            }
+        }
         const bool last_limit = limit == kSquaredLimit;
         const double tolerance = last_limit ? 1e-9 : 1e-3;
         bool better = false, settled = false;
         for (int attempt = 0; attempt < 12 && !better; ++attempt) {
             if (solver.solve(damping, step)) {
                 std::vector<Pose> moved = poses_;
-                for (std::size_t i = 1; i < moved.size(); ++i) {
+                for (std::size_t i = 0; i < moved.size(); ++i) {
+                    if (fixed_[i]) {
+                        continue;
+                    }
                     const Block6& d = step[i];
                     moved[i] =
                         normalized({multiply(moved[i].rotation, exp_rotation({d[0], d[1], d[2]})),

@@ -39,8 +39,11 @@ public:
     // Throws std::invalid_argument if a node is absent, a == b, or a sigma is not positive.
     void add_edge(const GraphEdge& edge);
 
-    // Node 0 stays in its place. Each other node must have a path of edges to node 0; if not, the
-    // damping keeps it near its first pose.
+    // A fixed node stays in its place. At the start, only node 0 is fixed. Each group of connected
+    // nodes needs a fixed node.
+    void set_fixed(std::uint32_t node, bool fixed) { fixed_.at(node) = fixed; }
+    void set_pose(std::uint32_t node, const Pose& pose) { poses_.at(node) = pose; }
+
     GraphResult optimize(std::uint32_t max_iterations = 200);
 
     std::span<const Pose> poses() const { return poses_; }
@@ -51,6 +54,7 @@ public:
 
 private:
     std::vector<Pose> poses_;
+    std::vector<bool> fixed_;
     std::vector<GraphEdge> edges_;
 };
 

@@ -27,7 +27,8 @@ add_library(${PROJECT_NAME}_host STATIC src/cpu/status.cpp src/cpu/voxel_filter.
                                          src/cpu/ground.cpp src/cpu/clusters.cpp src/cpu/boxes.cpp
                                          src/cpu/object_detector.cpp src/cpu/pose.cpp
                                          src/cpu/registration.cpp src/cpu/odometry.cpp
-                                         src/cpu/pose_graph.cpp)
+                                         src/cpu/pose_graph.cpp src/cpu/place_finder.cpp
+                                         src/cpu/mapper.cpp)
 target_include_directories(${PROJECT_NAME}_host PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                                        $<INSTALL_INTERFACE:include>)
 target_link_libraries(${PROJECT_NAME}_host PRIVATE ${PROJECT_NAME}_warnings)
