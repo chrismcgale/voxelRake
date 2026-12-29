@@ -11,7 +11,7 @@ drives.txt has one drive on each line: condition, name, directory of the scans, 
 These drives have no object labels, so the measures use only the scans and the poses:
 
 ground   The sensor is fixed to the car, so its height above the road is constant. `height` is the
-         distance from the sensor to the plane. A scan fails if there is no plane, if the height
+         distance from the sensor to the ground. A scan fails if there is no plane, if the height
          differs from the reference by more than 0.3 m, or if the plane turns more than 3 degrees
          from one scan to the next, after the rotation of the car is removed with the poses.
 objects  A real object is still there 0.1 s later. A cluster is "repeated" if the next scan has a
@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from ground import ground_height, sensor_height
 from poses import read_poses
 from score_odometry import score
 
@@ -71,7 +72,7 @@ def read_drives(path: Path) -> list[Drive]:
     return drives
 
 
-def run(drives: list[Drive], out: Path, programs: Path) -> None:
+def run(drives: list[Drive], out: Path, programs: Path, ground: str = "patches") -> None:
     out.mkdir(parents=True, exist_ok=True)
     for drive in drives:
         scans = sorted(drive.scans.glob("*.bin"), key=lambda p: int(p.stem))
@@ -80,7 +81,9 @@ def run(drives: list[Drive], out: Path, programs: Path) -> None:
         names = out / f"{drive.name}.txt"
         names.write_text("".join(f"{s}\n" for s in scans))
         result = out / f"{drive.name}.jsonl"
-        code = subprocess.run([programs / "detect", "--list", names, "--out", result]).returncode
+        code = subprocess.run(
+            [programs / "detect", "--ground", ground, "--list", names, "--out", result]
+        ).returncode
         if code not in (0, 2):  # 2: some scans have an error line, and the report counts them
             raise SystemExit(f"detect failed on {drive.name}")
         with (out / f"{drive.name}.odometry.jsonl").open("w") as file:
@@ -94,8 +97,7 @@ def run(drives: list[Drive], out: Path, programs: Path) -> None:
 def candidates(record: dict, reach: float) -> np.ndarray:
     """Centres of the clusters that a small object near the road could have."""
     boxes = np.array(record["boxes"]).reshape(-1, 8)
-    plane = np.array(record["ground"])
-    bottom = boxes[:, :3] @ plane[:3] + plane[3] - boxes[:, 5] / 2
+    bottom = ground_height(record, boxes[:, :3]) - boxes[:, 5] / 2
     keep = (boxes[:, 3] <= MAX_LENGTH) & (bottom < MAX_BOTTOM)
     keep &= np.hypot(boxes[:, 0], boxes[:, 1]) < reach
     return boxes[keep, :3]
@@ -115,7 +117,7 @@ def analyse(records: list[dict], poses: dict) -> list[dict]:
         row["inliers"] = record["inliers"] / max(record["voxels"], 1)
         found = record["inliers"] > 0
         if found:
-            row["height"] = record["ground"][3]
+            row["height"] = sensor_height(record)
         following = records[i + 1] if i + 1 < len(records) else None
         if following is None or "error" in following or not found or following["inliers"] == 0:
             continue
@@ -249,13 +251,14 @@ def main() -> None:
     runner = commands.add_parser("run")
     runner.add_argument("drives", type=Path)
     runner.add_argument("out", type=Path)
+    runner.add_argument("--ground", choices=["patches", "plane"], default="patches")
     runner.add_argument("--bin", type=Path, default=ROOT / "build/release/demo")
     reporter = commands.add_parser("report")
     reporter.add_argument("out", type=Path)
     reporter.add_argument("--times", action="store_true")
     args = parser.parse_args()
     if args.command == "run":
-        run(read_drives(args.drives), args.out, args.bin)
+        run(read_drives(args.drives), args.out, args.bin, args.ground)
     else:
         for drive in report(args.out, args.times):
             print(json.dumps(drive))

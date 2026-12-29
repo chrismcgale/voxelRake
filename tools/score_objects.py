@@ -20,12 +20,12 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from ground import ground_height
 from ply import positions, read_ply
 
 DESIGN = range(0, 79, 6)  # positions in the sorted list of scans
 MARGIN = 0.1  # metres; one voxel, because a centroid can be outside of a tight label
 MIN_POINTS = 10  # voxels in the label; the detector drops smaller clusters
-RINGS, SECTORS, RING_WIDTH = 7, 16, 15.0  # of the ground patches
 RANGES = [(0, 20), (20, 40), (40, 60), (60, 80)]
 
 
@@ -33,20 +33,6 @@ def read_labels(path: Path) -> list[tuple[str, np.ndarray]]:
     """Type and [length, width, height, x, y, z, yaw] of each object."""
     rows = [line.split() for line in path.read_text().splitlines()]
     return [(r[1], np.array(r[2:9], dtype=float)) for r in rows if len(r) == 10]
-
-
-def ground_height(record: dict, x: float, y: float, z: float) -> float:
-    """Height above the ground of the detector, as in src/common/ground_math.hpp."""
-    nx, ny, nz, d = record["ground"]
-    height = nx * x + ny * y + nz * z + d
-    if "patches" not in record:
-        return height
-    ring = min(int(np.hypot(x, y) / RING_WIDTH), RINGS - 1)
-    steep = abs(y) > abs(x)
-    major, minor = max(abs(x), abs(y)), min(abs(x), abs(y))
-    sector = (x < 0) + 2 * (y < 0) + 4 * steep + 8 * (minor > 0.41421356 * major)
-    a, b, c = record["patches"][ring * SECTORS + sector]
-    return height - (a * x + b * y + c)
 
 
 def in_box(points: np.ndarray, box: np.ndarray) -> np.ndarray:
@@ -72,7 +58,7 @@ def score_scan(record: dict, points_dir: Path) -> list[dict]:
         row = {"scan": scan.stem, "kind": kind, "range": float(np.hypot(box[3], box[4]))}
         # Height of the ground below the bottom of the box: positive if the ground is too low.
         bottom = box[5] - box[2] / 2
-        row["ground_error"] = float(ground_height(record, box[3], box[4], bottom))
+        row["ground_error"] = float(ground_height(record, np.array([[box[3], box[4], bottom]]))[0])
         inside = in_box(points, box)
         row["points"] = int(inside.sum())
         shared = np.bincount(labels[inside & clustered], minlength=len(sizes))

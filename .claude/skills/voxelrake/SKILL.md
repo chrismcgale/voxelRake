@@ -90,6 +90,9 @@ and this skill directory.
 
 Newest first.
 
+- The patches on 6,000 weather scans: wrong ground height at 3.5, 4.2 and 5.6 % of the places (sun, snow,
+  rain), with one plane 5.9, 7.8 and 9.2 %. The snow and rain drives had no part in the design. CPU and
+  GPU are identical on 151 of these scans (detector) and 150 (odometry).
 - Not added: a second clustering with a smaller radius for small clusters, to separate people who walk
   together. On the 14 design scans the best of 13 variants found 275 of 323 people, before 263, and it
   also split approximately 160 other clusters. The prototype was in Python, and no code stays.
@@ -113,6 +116,9 @@ Newest first.
 - The synthetic street had poles at equal distances of 8 m. A step of one half period had two
   solutions, so the poles are now at irregular distances.
 - The odometry times of the night run of 2026-12-30 are for the version without this search.
+- Weather benchmark: 2,000 scans each in sun, snow and rain on the same road. The odometry lost no scan. The
+  ground plane fails at the same places in all three drives. Compare places, not scans: 147 of the 365
+  bad rain scans were one stop of the car. `tools/weather_places.py` does this.
 - Added the registration (VGICP) and the odometry. The settings are the first guess and were not tuned on the
   70 scans. A change of the leaf sizes there changes the error only a little.
 - The first scan has no known motion and was distorted in the map: this gave an error of 0.13 m in a
