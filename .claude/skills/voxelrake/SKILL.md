@@ -90,6 +90,11 @@ and this skill directory.
 
 Newest first.
 
+- Not added: a second clustering with a smaller radius for small clusters, to separate people who walk
+  together. On the 14 design scans the best of 13 variants found 275 of 323 people, before 263, and it
+  also split approximately 160 other clusters. The prototype was in Python, and no code stays.
+- Drift of the odometry on 2,000 dry scans (1.8 km): 18 of the 20 m at the end are vertical. The length
+  of the path is correct within 0.1 %. An inertial sensor or a loop closure would correct this.
 - Added install and export targets (`find_package(voxelrake)`), with a test that uses the installed files.
 - Added the Python module (nanobind, option `VR_PYTHON`). The GIL is free during a run, and each object
   has a mutex. `pyproject.toml` uses scikit-build-core, and `pip install .` was never run.
