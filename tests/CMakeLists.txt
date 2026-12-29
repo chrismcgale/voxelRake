@@ -19,6 +19,24 @@ add_test(NAME "another project can use add_subdirectory"
                  --test-command consumer)
 set_tests_properties("another project can use add_subdirectory" PROPERTIES LABELS host)
 
+# The installed library works with find_package.
+if(VR_INSTALL)
+    set(prefix ${CMAKE_CURRENT_BINARY_DIR}/prefix)
+    add_test(NAME "install the library" COMMAND ${CMAKE_COMMAND} --install ${PROJECT_BINARY_DIR}
+                                                                 --prefix ${prefix})
+    add_test(NAME "another project can use find_package"
+             COMMAND ${CMAKE_CTEST_COMMAND} --build-and-test
+                     ${CMAKE_CURRENT_SOURCE_DIR}/installed ${CMAKE_CURRENT_BINARY_DIR}/installed
+                     --build-generator ${CMAKE_GENERATOR}
+                     --build-options -DCMAKE_PREFIX_PATH=${prefix}
+                                     -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+                                     -DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}
+                     --test-command on_the_cpu)
+    set_tests_properties("install the library" PROPERTIES LABELS host FIXTURES_SETUP installed)
+    set_tests_properties("another project can use find_package" PROPERTIES
+                         LABELS host FIXTURES_REQUIRED installed)
+endif()
+
 if(VR_CUDA)
     add_executable(gpu_tests gpu/test_primitives.cpp gpu/test_voxel_filter.cpp gpu/test_ground.cpp
                              gpu/test_clusters.cpp gpu/test_boxes.cpp

@@ -6,6 +6,7 @@ option(VR_CUDA "Build the device library" ON)
 option(VR_CUB "Build the CUB reference for tests and benchmarks" ${PROJECT_IS_TOP_LEVEL})
 option(VR_TESTS "Build the tests (needs Catch2 3)" ${PROJECT_IS_TOP_LEVEL})
 option(VR_TOOLS "Build the demo and the benchmark" ${PROJECT_IS_TOP_LEVEL})
+option(VR_INSTALL "Make the install and find_package files" ${PROJECT_IS_TOP_LEVEL})
 option(VR_PYTHON "Build the Python module (needs nanobind and VR_CUDA)" OFF)
 
 if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -26,10 +27,13 @@ add_library(${PROJECT_NAME}_host STATIC src/cpu/status.cpp src/cpu/voxel_filter.
                                          src/cpu/ground.cpp src/cpu/clusters.cpp src/cpu/boxes.cpp
                                          src/cpu/object_detector.cpp src/cpu/pose.cpp
                                          src/cpu/registration.cpp src/cpu/odometry.cpp)
-target_include_directories(${PROJECT_NAME}_host PUBLIC include)
+target_include_directories(${PROJECT_NAME}_host PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                                                       $<INSTALL_INTERFACE:include>)
 target_link_libraries(${PROJECT_NAME}_host PRIVATE ${PROJECT_NAME}_warnings)
 # The CPU and the GPU must round each float operation in the same way. See src/common.
 target_compile_options(${PROJECT_NAME}_host PRIVATE -ffp-contract=off)
+
+add_library(${PROJECT_NAME}::${PROJECT_NAME}_host ALIAS ${PROJECT_NAME}_host)
 
 add_library(${PROJECT_NAME}_io STATIC io/boreas.cpp io/synthetic.cpp)
 target_include_directories(${PROJECT_NAME}_io PUBLIC io)
@@ -55,12 +59,38 @@ if(VR_CUDA)
                                 src/cuda/registration.cu src/cuda/odometry.cu PROPERTIES COMPILE_OPTIONS --fmad=false)
     target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_host CUDA::cudart
                                           PRIVATE ${PROJECT_NAME}_warnings)
+    add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
 
     if(VR_CUB)
         add_library(${PROJECT_NAME}_cub STATIC src/cub/cub_reference.cu)
         target_include_directories(${PROJECT_NAME}_cub PUBLIC src/cub)
         target_link_libraries(${PROJECT_NAME}_cub PUBLIC ${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_warnings)
     endif()
+endif()
+
+if(VR_INSTALL)
+    include(CMakePackageConfigHelpers)
+    set(package lib/cmake/${PROJECT_NAME})
+    set(targets ${PROJECT_NAME}_host ${PROJECT_NAME}_warnings)
+    if(VR_CUDA)
+        list(APPEND targets ${PROJECT_NAME})
+    endif()
+    # A project without CUDA gets only the CPU reference and its headers.
+    install(DIRECTORY include/ DESTINATION include)
+    install(TARGETS ${targets} EXPORT ${PROJECT_NAME}-targets ARCHIVE DESTINATION lib)
+    install(EXPORT ${PROJECT_NAME}-targets NAMESPACE ${PROJECT_NAME}:: DESTINATION ${package})
+    file(CONFIGURE OUTPUT ${PROJECT_NAME}-config.cmake @ONLY CONTENT [[
+include(CMakeFindDependencyMacro)
+if(@VR_CUDA@)
+    find_dependency(CUDAToolkit)
+endif()
+include(${CMAKE_CURRENT_LIST_DIR}/@PROJECT_NAME@-targets.cmake)
+]])
+    write_basic_package_version_file(${PROJECT_NAME}-config-version.cmake
+                                     COMPATIBILITY SameMinorVersion)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}-config.cmake
+                  ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}-config-version.cmake
+            DESTINATION ${package})
 endif()
 
 if(VR_TESTS)

@@ -174,8 +174,9 @@ std::vector<ObjectBox> find_objects(const std::vector<Point4>& scan) {
 }
 ```
 
-To use the library in another CMake project, call `add_subdirectory` and link the target `voxelrake`. The tests and the programs
-are then not built. `voxelrake_host` is the CPU reference without CUDA.
+To use the library in another CMake project, call `add_subdirectory`, or install it and call `find_package(voxelrake)`. Then link
+the target `voxelrake::voxelrake`. The tests and the programs are not built with `add_subdirectory`. The target
+`voxelrake::voxelrake_host` is the CPU reference without CUDA.
 
 ## Results
 

@@ -90,6 +90,7 @@ and this skill directory.
 
 Newest first.
 
+- Added install and export targets (`find_package(voxelrake)`), with a test that uses the installed files.
 - Added the Python module (nanobind, option `VR_PYTHON`). The GIL is free during a run, and each object
   has a mutex. `pyproject.toml` uses scikit-build-core, and `pip install .` was never run.
 - The Python tests found an error of the registration: each point looked only in its own voxel, so a

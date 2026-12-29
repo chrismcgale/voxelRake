@@ -14,7 +14,9 @@ set_target_properties(${PROJECT_NAME}_python PROPERTIES
                       OUTPUT_NAME _core
                       LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/voxelrake)
 configure_file(voxelrake/__init__.py ${CMAKE_CURRENT_BINARY_DIR}/voxelrake/__init__.py COPYONLY)
-install(TARGETS ${PROJECT_NAME}_python LIBRARY DESTINATION voxelrake)
+if(SKBUILD)
+    install(TARGETS ${PROJECT_NAME}_python LIBRARY DESTINATION voxelrake)
+endif()
 
 if(VR_TESTS)
     add_test(NAME "the Python module" COMMAND ${Python_EXECUTABLE} -B
