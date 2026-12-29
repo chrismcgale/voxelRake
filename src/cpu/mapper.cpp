@@ -36,7 +36,8 @@ Mapper::Mapper(const MapperConfig& config, Aligner aligner)
       aligner_(aligner ? std::move(aligner) : Aligner(cpu::align_clouds)),
       places_(config.place) {
     const auto positive = [](double v) { return v > 0 && std::isfinite(v); };
-    if (!positive(config.keyframe_distance) || !(config.min_path >= 0) || !is_valid(config.map) ||
+    if (!positive(config.keyframe_distance) || !(config.min_path >= 0) ||
+        !(config.max_place_distance >= 0) || !is_valid(config.map) ||
         !is_valid(MapConfig{config.coarse_leaf, config.map.axis_bits}) ||
         !is_valid(config.registration) || !(config.max_misfit >= 0) || !(config.max_misfit <= 1) ||
         !positive(config.agree_path) || !positive(config.agree_translation) ||
@@ -90,6 +91,9 @@ Status Mapper::search(std::uint32_t keyframe) {
                      keyframes_[keyframe].path - keyframes_[i].path >= config_.min_path;
     }
     for (const PlaceCandidate& c : places_.find(keyframe, allowed, config_.max_candidates)) {
+        if (c.distance > config_.max_place_distance) {
+            break;
+        }
         const Status status = check(c, keyframe);
         if (!status.ok()) {
             return status;

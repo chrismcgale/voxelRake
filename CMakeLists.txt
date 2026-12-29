@@ -56,7 +56,7 @@ if(VR_CUDA)
                                        src/cuda/radix_sort.cu src/cuda/voxel_filter.cu
                                        src/cuda/ground.cu src/cuda/neighbour_grid.cu
                                        src/cuda/clusters.cu src/cuda/boxes.cu src/cuda/registration.cu src/cuda/odometry.cu
-                                       src/cuda/object_detector.cpp)
+                                       src/cuda/object_detector.cpp src/cuda/device_aligner.cpp)
     set_source_files_properties(src/cuda/ground.cu src/cuda/clusters.cu src/cuda/boxes.cu
                                 src/cuda/registration.cu src/cuda/odometry.cu PROPERTIES COMPILE_OPTIONS --fmad=false)
     target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_host CUDA::cudart

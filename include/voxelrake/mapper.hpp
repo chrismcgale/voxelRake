@@ -39,6 +39,7 @@ using Aligner =
 struct MapperConfig {
     double keyframe_distance = 5.0;  // metres
     PlaceConfig place{};
+    double max_place_distance = 1.0;    // see PlaceCandidate
     std::uint32_t max_candidates = 3;   // that the registration checks for each keyframe
     double min_path = 50.0;             // metres along the path between the two ends of a loop
     std::uint32_t local_keyframes = 3;  // on each side of the candidate, in the local map
