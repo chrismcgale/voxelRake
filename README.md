@@ -119,6 +119,24 @@ build/release/demo/detect <file.bin> ...                               # one JSO
 build/release/demo/odometry <file.bin> <file.bin> ...                  # consecutive scans, one pose for each
 ```
 
+### Python
+
+The Python module needs [nanobind](https://github.com/wjakob/nanobind) and NumPy. The input is a `float32` array of shape (n, 4). An
+array on the GPU from a library with DLPack, for example PyTorch or CuPy, is used in place, without a copy.
+
+```bash
+cmake --preset release -DVR_PYTHON=ON && cmake --build --preset release -j4
+PYTHONPATH=build/release/python python3 demo/python_example.py <file.bin> <file.bin> ...
+```
+
+```python
+import voxelrake
+
+objects = voxelrake.ObjectDetector().run(points)          # boxes, labels, points above the ground
+odometry = voxelrake.Odometry()
+motion = odometry.run(points, time, times)                # pose (4, 4) from the sensor to the map
+```
+
 To make the map, the drive and the snowfall animations again, download 72 more scans (384 MB). The script needs
 the Python packages in `tools/requirements.txt`.
 
@@ -240,6 +258,8 @@ GNSS and inertial solution of the dataset.*
   has equal walls and few objects, so two positions look almost the same.
 - **A new map breaks the path.** After three lost scans, the odometry starts a new map at its prediction. The result then has
   `restarted = true`, and the motion during the loss is not known.
+- **A surface can miss its voxel.** Each point looks only in the voxel around it. If a wall moves across a voxel border in the first step,
+  it finds no partner. In a synthetic scene with one such wall, the first step was wrong by 0.44 m and counted as tracked.
 - **There is no loop closure**, so the error grows with the distance.
 
 ### Native kernels against CUB

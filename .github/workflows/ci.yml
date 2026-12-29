@@ -37,8 +37,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: pipx run ruff check tools
-      - run: pipx run ruff format --check tools
+      - run: pipx run ruff check tools python demo
+      - run: pipx run ruff format --check tools python demo
       - name: Test the weather harness
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install numpy

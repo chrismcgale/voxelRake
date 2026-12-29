@@ -90,6 +90,10 @@ and this skill directory.
 
 Newest first.
 
+- Added the Python module (nanobind, option `VR_PYTHON`). The GIL is free during a run, and each object
+  has a mutex. `pyproject.toml` uses scikit-build-core, and `pip install .` was never run.
+- The Python tests found a limit of the registration: each point looks only in its own voxel. See the
+  README, section Odometry.
 - The ground gets 112 patches (7 rings, 16 sectors) after the plane. Cars with a ground error above
   0.3 m at 60 to 80 m: 12 %, before 40 %. Objects found: 85.0 %, before 83.3 % (86 scans). A height
   grid with bilinear interpolation was worse on the 14 design scans. The time is not measured.
