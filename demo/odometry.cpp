@@ -34,10 +34,13 @@ void write_line(const std::string& path, const OdometryResult& r, double millise
                     row < 2 ? "," : "],");
     }
     std::printf(
-        "\"tracked\":%s,\"iterations\":%u,\"matches\":%u,\"voxels\":%u,\"map_voxels\":%u,"
+        "\"tracked\":%s,\"coarse\":%s,\"restarted\":%s,\"iterations\":%u,\"matches\":%u,\"misfit\":"
+        "%.4f,\"voxels\":"
+        "%u,\"map_voxels\":%u,"
         "\"ms\":%.3f}\n",
-        r.tracked ? "true" : "false", r.registration.iterations, r.registration.matches,
-        r.voxels.voxels, r.map_voxels, milliseconds);
+        r.tracked ? "true" : "false", r.coarse ? "true" : "false", r.restarted ? "true" : "false",
+        r.registration.iterations, r.registration.matches, r.registration.misfit, r.voxels.voxels,
+        r.map_voxels, milliseconds);
 }
 
 // The file name is the time in microseconds. A smaller number keeps more digits.

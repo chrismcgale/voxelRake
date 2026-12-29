@@ -74,6 +74,8 @@ All four stages have these properties:
 3. **Registration.** Voxelized GICP moves the scan to the map. Each voxel of the map is a Gaussian distribution, and points with a
    large error get a small weight.
 4. **Map.** The scan goes into the map, and voxels farther than 150 m from the sensor go away.
+5. **Recovery.** If the scan does not fit the map, a second search uses 4 m voxels and the last good scan. The first motion of a
+   drive always gets this search, and the pose with the lower error wins.
 
 The odometry has the same three properties as the detector. I compared the CPU and the GPU on the 70 scans, and each pose is identical.
 
@@ -222,8 +224,12 @@ GNSS and inertial solution of the dataset.*
   40 mm from the reference.
 - **This is a short test.** It is one dry street at approximately 50 km/h. The KITTI benchmark uses distances from 100 to 800 m, so the
   numbers do not compare with its table. I did not test a long drive, a traffic jam, rain or snow.
-- **A fast start fails.** The first guess for the second scan is "no motion". With each second scan, 2.8 m apart, the odometry works.
-  With each third scan, 4.3 m apart, it loses 21 of 24 scans and does not recover. The result then has `tracked = false`.
+- **A fast start has a limit.** The first guess for the second scan is "no motion". With each third scan, the start step is 4.3 m,
+  and the odometry follows all 24 scans. With each fourth scan, it loses 17 of 18 scans.
+- **A wrong pose can look good.** In a synthetic street, a start step of 3 m gives a wrong pose that counts as tracked. The street
+  has equal walls and few objects, so two positions look almost the same.
+- **A new map breaks the path.** After three lost scans, the odometry starts a new map at its prediction. The result then has
+  `restarted = true`, and the motion during the loss is not known.
 - **There is no loop closure**, so the error grows with the distance.
 
 ### Native kernels against CUB

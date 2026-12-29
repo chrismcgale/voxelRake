@@ -49,7 +49,10 @@ struct RegistrationResult {
     Pose map_from_sensor;
     std::uint32_t iterations = 0;
     std::uint32_t matches = 0;  // points in an occupied voxel, in the last iteration
-    bool converged = false;     // false: too few matches, no unique solution, or no small step
+    // Mean cost of the points in the last iteration, 0 to 1. A point with no voxel or with a very
+    // large error counts as 1.
+    double misfit = 1.0;
+    bool converged = false;  // false: too few matches, no unique solution, or no small step
 };
 
 // Sums over the points of one voxel, as fixed-point numbers: the count, the offset in the voxel,

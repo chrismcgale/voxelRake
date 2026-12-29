@@ -325,7 +325,7 @@ Status GaussianMap::align(DeviceSpan<const Point4> points, DeviceSpan<const Poin
         }
         detail::NormalEquations equations;
         std::ranges::copy(host_equations_.span(), equations.terms);
-        if (!detail::next_iteration(equations, config, result)) {
+        if (!detail::next_iteration(equations, points.size, config, result)) {
             break;
         }
     }

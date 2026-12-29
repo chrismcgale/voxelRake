@@ -56,6 +56,8 @@ Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile
 - `ground.cu`, `clusters.cu`, `boxes.cu`, `object_detector.cpp`: the stages of the detector.
 - `registration.cu`, `odometry.cu`: normals, map of Gaussian voxels, Gauss-Newton sums, deskew. The
   host solves the 6 x 6 system and holds the motion model, so both backends use the same code there.
+- `src/common/odometry_flow.hpp`: the decisions of the odometry (search, loss, restart), one template
+  for both backends.
 - `src/cuda/work.cuh`: all launches, fills and copies. It returns the error of its own calls.
 - `src/cub/`: the same operations through CUB. Only the tests and the benchmark use it.
 - `src/cpu/`, `include/voxelrake/cpu_*.hpp`: the CPU reference.
@@ -88,11 +90,17 @@ and this skill directory.
 
 Newest first.
 
+- Added a search with 4 m voxels and a new map after three lost scans. A loss is now visible: the
+  misfit counts points without a voxel and points with a large error. A limit on the number of
+  matches alone did not find wrong poses.
+- Start step of 4.3 m: 0 of 24 scans lost, before 21. Each fourth scan still fails (17 of 18 lost).
+- The synthetic street had poles at equal distances of 8 m. A step of one half period had two
+  solutions, so the poles are now at irregular distances.
+- The odometry times of the night run of 2026-12-30 are for the version without this search.
 - Added the registration (VGICP) and the odometry. The settings are the first guess and were not tuned on the
   70 scans. A change of the leaf sizes there changes the error only a little.
 - The first scan has no known motion and was distorted in the map: this gave an error of 0.13 m in a
   synthetic test. Now the second scan starts a new map after its deskew.
-- Known limit: the odometry fails if the first two scans are 4.3 m apart, and it does not recover from a loss.
 - An independent review found 10 points. Corrected: old CUDA errors of the user, partial output after
   `kCapacity`, overlapping buffers, use with `add_subdirectory`, GPU tests in the CI build, claims in the README.
 - Added the detector: ground plane, clusters, boxes. The settings come from 14 labelled scans, and

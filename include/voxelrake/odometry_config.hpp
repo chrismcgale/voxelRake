@@ -9,6 +9,9 @@
 // The motion is not known during the first scan, so that scan is distorted. When the second scan
 // gives the motion, the odometry deskews the second scan again and starts a new map with it.
 //
+// If the alignment is not good, a second search uses large voxels and the last good scan. If that
+// also fails, the scan is lost, and after max_lost scans the odometry starts a new map.
+//
 // The map frame is the sensor frame of the first scan.
 #include "voxelrake/registration.hpp"
 #include "voxelrake/voxel_stats.hpp"
@@ -23,7 +26,10 @@ struct OdometryConfig {
     NormalConfig normals{};
     MapConfig map{};
     RegistrationConfig registration{};
-    double map_range = 150.0;  // metres around the sensor
+    float coarse_leaf = 4.0F;    // metres, for the search after a loss
+    double max_misfit = 0.4;     // see RegistrationResult; more: the pose is wrong
+    std::uint32_t max_lost = 3;  // after this number of lost scans, start a new map
+    double map_range = 150.0;    // metres around the sensor
 };
 
 struct OdometryResult {
@@ -31,6 +37,10 @@ struct OdometryResult {
     // False: the alignment did not converge. The pose is then the prediction, and the scan is not
     // in the map. Always true for the first scan.
     bool tracked = false;
+    bool coarse = false;  // the pose came from the search with large voxels
+    // The map was lost. The scan is at the prediction in a new map, so the path before and after it
+    // can have a step, also in the next scans.
+    bool restarted = false;
     RegistrationResult registration;
     VoxelStats voxels;
     std::uint32_t map_voxels = 0;

@@ -226,7 +226,7 @@ HOST_DEVICE_INLINE Symmetric3 mean_covariance(const GaussianSums& g) {
 
 // --- Normal equations
 
-inline constexpr std::uint32_t kEquationTerms = 29;  // 21 of H, 6 of b, the error, the matches
+inline constexpr std::uint32_t kEquationTerms = 29;  // 21 of H, 6 of b, the cost, the matches
 inline constexpr float kEquationSteps = 65536.0F;    // 2^16
 
 // The largest term is range^2 / (2 kFlat) = 2^25. With 2^16 steps and 2^21 points, a sum stays
@@ -278,7 +278,7 @@ HOST_DEVICE_INLINE NormalEquations point_equations(const Point4& q, const Point4
     for (int a = 0; a < 6; ++a) {
         put(wmj[0][a] * d[0] + wmj[1][a] * d[1] + wmj[2][a] * d[2]);
     }
-    put(weight * error);
+    put(error * root);  // Geman-McClure cost: 0 for no error, at most `kernel`
     out.terms[term] = 1;
     return out;
 }
@@ -289,8 +289,8 @@ Transform to_transform(const Pose& pose);
 bool gauss_newton_step(const NormalEquations& equations, Pose& pose, Twist& step);
 bool is_small(const Twist& step, const RegistrationConfig& config);
 // Uses the sums of one iteration. False: stop.
-bool next_iteration(const NormalEquations& equations, const RegistrationConfig& config,
-                    RegistrationResult& result);
+bool next_iteration(const NormalEquations& equations, std::uint32_t points,
+                    const RegistrationConfig& config, RegistrationResult& result);
 
 }  // namespace voxelrake::detail
 
