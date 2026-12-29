@@ -85,18 +85,23 @@ Status Mapper::add(std::span<const Point4> points, std::span<const Point4> norma
 }
 
 Status Mapper::search(std::uint32_t keyframe) {
-    std::vector<bool> allowed(keyframes_.size());
-    for (std::uint32_t i = 0; i < keyframe; ++i) {
-        allowed[i] = drives_[i] != drives_[keyframe] ||
-                     keyframes_[keyframe].path - keyframes_[i].path >= config_.min_path;
-    }
-    for (const PlaceCandidate& c : places_.find(keyframe, allowed, config_.max_candidates)) {
-        if (c.distance > config_.max_place_distance) {
-            break;
+    // Each drive has its own search. Scans with the same weather look more similar, so the scans of
+    // the present drive can hide the correct place in an earlier drive.
+    for (std::uint32_t drive = 0; drive <= drives_[keyframe]; ++drive) {
+        std::vector<bool> allowed(keyframes_.size());
+        for (std::uint32_t i = 0; i < keyframe; ++i) {
+            allowed[i] = drives_[i] == drive &&
+                         (drive != drives_[keyframe] ||
+                          keyframes_[keyframe].path - keyframes_[i].path >= config_.min_path);
         }
-        const Status status = check(c, keyframe);
-        if (!status.ok()) {
-            return status;
+        for (const PlaceCandidate& c : places_.find(keyframe, allowed, config_.max_candidates)) {
+            if (c.distance > config_.max_place_distance) {
+                break;
+            }
+            const Status status = check(c, keyframe);
+            if (!status.ok()) {
+                return status;
+            }
         }
     }
     return Status::success();

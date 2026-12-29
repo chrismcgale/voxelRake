@@ -36,24 +36,27 @@ using Aligner =
     std::function<Status(std::span<const CloudView> target, const CloudView& cloud,
                          const MapConfig& map, const RegistrationConfig&, RegistrationResult&)>;
 
+// The limits max_place_distance and max_misfit come from two Boreas drives, one in sun and one in
+// snow, with a sensor of 128 beams. In these drives, the smallest misfit of a wrong place was 0.25.
+// Another sensor can need other limits.
 struct MapperConfig {
     double keyframe_distance = 5.0;  // metres
     PlaceConfig place{};
-    double max_place_distance = 1.0;    // see PlaceCandidate
-    std::uint32_t max_candidates = 3;   // that the registration checks for each keyframe
+    double max_place_distance = 0.4;    // see PlaceCandidate
+    std::uint32_t max_candidates = 3;   // for each keyframe and each drive
     double min_path = 50.0;             // metres along the path between the two ends of a loop
     std::uint32_t local_keyframes = 3;  // on each side of the candidate, in the local map
     float coarse_leaf = 4.0F;           // metres
     MapConfig map{};
     RegistrationConfig registration{};
-    double max_misfit = 0.4;  // see RegistrationResult
+    double max_misfit = 0.24;  // see RegistrationResult
     // Two loops agree if they are near each other along both paths, and the difference is small.
     double agree_path = 50.0;        // metres
     double agree_translation = 1.0;  // metres
     double agree_rotation = 0.035;   // radians
     // Sigmas of the edges.
     double step_rotation = 0.001, step_translation = 0.02;  // between two keyframes
-    double loop_rotation = 0.005, loop_translation = 0.1;
+    double loop_rotation = 0.005, loop_translation = 0.2;
 };
 
 struct Loop {
