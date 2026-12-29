@@ -126,15 +126,48 @@ TEST_CASE("the mapper connects two drives with different start positions") {
     CHECK(drive.worst_error() < 0.3);
 }
 
-TEST_CASE("the mapper does not connect two different towns") {
-    Town first(3), second(4), third(6);
+TEST_CASE("the mapper does not connect different towns") {
+    // The towns have the same roads and other houses. The limit of the place distance does most of
+    // this work: without it, the registration can accept some of these pairs, because the road and
+    // the two rows of houses fit.
     Drive drive;
-    drive.run(first, 0, 250, {});
-    drive.run(second, 0, 250, {});
-    drive.run(third, 0, 250, {});
-    CHECK(drive.mapper.loops().size() > 50);
+    for (std::uint64_t seed = 10; seed < 14; ++seed) {
+        Town town(seed);
+        drive.run(town, 0, 250, {});
+    }
+    CHECK(drive.mapper.keyframes().size() > 150);
     CHECK(drive.used_loops() == 0);
     CHECK(drive.mapper.scan_poses().back().part != 0);
+}
+
+TEST_CASE("wrong loops with a small misfit do not change the map if they do not agree") {
+    // This aligner accepts each candidate and gives it a random pose.
+    std::mt19937_64 random(8);
+    std::uniform_real_distribution<double> shift(-20, 20), turn(-3, 3);
+    const Aligner wrong = [&](std::span<const CloudView>, const CloudView&, const MapConfig&,
+                              const RegistrationConfig&, RegistrationResult& result) {
+        result = {make_pose({0, 0, turn(random)}, {shift(random), shift(random), 0}), 5, 5000, 0.05,
+                  true};
+        return Status::success();
+    };
+    MapperConfig config = town_config();
+    config.max_place_distance = 1;
+    Mapper mapper(config, wrong);
+    Town town(3);
+    std::vector<Pose> path;
+    for (double s = 0; s < 1.5 * Town::kLap; s += 6) {
+        const Pose pose = Town::pose(s);
+        path.push_back(pose);
+        const std::vector<Point4> points = town.scan(pose, 3000);
+        REQUIRE(mapper.add(points, points, pose).ok());
+    }
+    CHECK(mapper.loops().size() > 150);
+    CHECK(std::ranges::all_of(mapper.loops(), &Loop::aligned));
+    CHECK(std::ranges::none_of(mapper.loops(), &Loop::used));
+    const auto poses = mapper.scan_poses();
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+        CHECK(pose_error(inverse(path[0]) * path[i], poses[i].map_from_sensor).distance < 1e-9);
+    }
 }
 
 TEST_CASE("the map has the points of the town at the correct positions") {
