@@ -284,3 +284,9 @@ latency percentiles at the sensor rate.
 - Data: K. Burnett et al., [Boreas: A Multi-Season Autonomous Driving Dataset](https://arxiv.org/abs/2203.10168), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The animations and the figure of the leaf sizes show changed versions of the scans: cut to a part of the scene, filtered to voxels, coloured by height and drawn from a new view.
 
 The kernels are written from the papers and contain no code from these sources.
+
+## Licence
+
+Copyright 2026 Chris McGale.
+
+voxelrake is available under the [Apache License, Version 2.0](LICENSE).
