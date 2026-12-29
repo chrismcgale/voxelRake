@@ -1,0 +1,180 @@
+{
+ "set": "report",
+ "scans": 86,
+ "settings": {
+  "backend": "gpu",
+  "leaf": 0.1,
+  "radius": 0.5,
+  "min_points": 10,
+  "min_height": 0.3,
+  "max_height": 1000000.0,
+  "ground_range": 40,
+  "ground_tolerance": 0.15,
+  "ground_patches": false,
+  "hypotheses": 512,
+  "seed": 1,
+  "box_fields": [
+   "x",
+   "y",
+   "z",
+   "length",
+   "width",
+   "height",
+   "yaw",
+   "points"
+  ]
+ },
+ "all 0-200 m": {
+  "objects": 2915,
+  "found": 0.833,
+  "merged": 0.143,
+  "split": 0.019
+ },
+ "all 0-20 m": {
+  "objects": 894,
+  "found": 0.806,
+  "merged": 0.183,
+  "split": 0.008
+ },
+ "all 20-40 m": {
+  "objects": 1154,
+  "found": 0.821,
+  "merged": 0.162,
+  "split": 0.012
+ },
+ "all 40-60 m": {
+  "objects": 665,
+  "found": 0.874,
+  "merged": 0.087,
+  "split": 0.032
+ },
+ "all 60-80 m": {
+  "objects": 192,
+  "found": 0.885,
+  "merged": 0.042,
+  "split": 0.057
+ },
+ "Car 0-200 m": {
+  "objects": 1307,
+  "found": 0.9,
+  "merged": 0.054,
+  "split": 0.036
+ },
+ "Car 0-20 m": {
+  "objects": 334,
+  "found": 0.919,
+  "merged": 0.06,
+  "split": 0.018
+ },
+ "Car 20-40 m": {
+  "objects": 502,
+  "found": 0.908,
+  "merged": 0.06,
+  "split": 0.024
+ },
+ "Car 40-60 m": {
+  "objects": 337,
+  "found": 0.869,
+  "merged": 0.056,
+  "split": 0.059
+ },
+ "Car 60-80 m": {
+  "objects": 128,
+  "found": 0.891,
+  "merged": 0.016,
+  "split": 0.07
+ },
+ "Pedestrian 0-200 m": {
+  "objects": 1382,
+  "found": 0.759,
+  "merged": 0.238,
+  "split": 0.001
+ },
+ "Pedestrian 0-20 m": {
+  "objects": 482,
+  "found": 0.716,
+  "merged": 0.282,
+  "split": 0.0
+ },
+ "Pedestrian 20-40 m": {
+  "objects": 581,
+  "found": 0.735,
+  "merged": 0.26,
+  "split": 0.002
+ },
+ "Pedestrian 40-60 m": {
+  "objects": 278,
+  "found": 0.867,
+  "merged": 0.133,
+  "split": 0.0
+ },
+ "Pedestrian 60-80 m": {
+  "objects": 40,
+  "found": 0.875,
+  "merged": 0.125,
+  "split": 0.0
+ },
+ "Cyclist 0-200 m": {
+  "objects": 172,
+  "found": 0.913,
+  "merged": 0.081,
+  "split": 0.006
+ },
+ "Cyclist 0-20 m": {
+  "objects": 75,
+  "found": 0.88,
+  "merged": 0.107,
+  "split": 0.013
+ },
+ "Cyclist 20-40 m": {
+  "objects": 56,
+  "found": 0.929,
+  "merged": 0.071,
+  "split": 0.0
+ },
+ "Cyclist 40-60 m": {
+  "objects": 29,
+  "found": 0.966,
+  "merged": 0.034,
+  "split": 0.0
+ },
+ "Cyclist 60-80 m": {
+  "objects": 12,
+  "found": 0.917,
+  "merged": 0.083,
+  "split": 0.0
+ },
+ "ground error 0-20 m": {
+  "cars": 335,
+  "median": -0.112,
+  "p10": -0.23,
+  "p90": 0.064,
+  "beyond 0.3 m": 0.099
+ },
+ "ground error 20-40 m": {
+  "cars": 509,
+  "median": -0.127,
+  "p10": -0.259,
+  "p90": 0.141,
+  "beyond 0.3 m": 0.112
+ },
+ "ground error 40-60 m": {
+  "cars": 346,
+  "median": -0.154,
+  "p10": -0.467,
+  "p90": 0.227,
+  "beyond 0.3 m": 0.306
+ },
+ "ground error 60-80 m": {
+  "cars": 134,
+  "median": -0.182,
+  "p10": -0.525,
+  "p90": 0.365,
+  "beyond 0.3 m": 0.403
+ },
+ "yaw error of found cars [deg]": {
+  "cars": 1176,
+  "median": 6.3,
+  "p90": 26.9
+ }
+}

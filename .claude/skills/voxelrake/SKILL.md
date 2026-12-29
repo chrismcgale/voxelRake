@@ -90,6 +90,9 @@ and this skill directory.
 
 Newest first.
 
+- The ground gets 112 patches (7 rings, 16 sectors) after the plane. Cars with a ground error above
+  0.3 m at 60 to 80 m: 12 %, before 40 %. Objects found: 85.0 %, before 83.3 % (86 scans). A height
+  grid with bilinear interpolation was worse on the 14 design scans. The time is not measured.
 - Added a search with 4 m voxels and a new map after three lost scans. A loss is now visible: the
   misfit counts points without a voxel and points with a large error. A limit on the number of
   matches alone did not find wrong poses.

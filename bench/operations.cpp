@@ -325,7 +325,11 @@ public:
             require(detector_.run(scan_.span(), config, stream, stats_));
         } else if (config_.operation == "ground") {
             require(ground_.fit(voxels_.span(), config.ground, stream, stats_.ground));
-            require(ground_.select(voxels_.span(), stats_.ground, config.min_height,
+            if (config.ground_patches) {
+                require(ground_.fit_patches(voxels_.span(), stats_.ground, config.ground, stream,
+                                            stats_.patches));
+            }
+            require(ground_.select(voxels_.span(), stats_.ground, stats_.patches, config.min_height,
                                    config.max_height, stream));
         } else if (config_.operation == "clusters") {
             require(clusters_.run(objects_.span(), config.clusters, stream, stats_.clusters));
@@ -365,8 +369,12 @@ public:
             require(detector_.run(scan_, config, stats_));
         } else if (operation_ == "ground") {
             require(cpu::fit_ground(inputs_.cloud.centroids, config.ground, stats_.ground));
-            cpu::select_heights(inputs_.cloud.centroids, stats_.ground, config.min_height,
-                                config.max_height, selected_);
+            if (config.ground_patches) {
+                require(cpu::fit_patches(inputs_.cloud.centroids, stats_.ground, config.ground,
+                                         stats_.patches));
+            }
+            cpu::select_heights(inputs_.cloud.centroids, stats_.ground, stats_.patches,
+                                config.min_height, config.max_height, selected_);
         } else if (operation_ == "clusters") {
             require(finder_.run(objects_, config.clusters, clusters_));
         } else {

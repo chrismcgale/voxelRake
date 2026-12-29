@@ -54,8 +54,9 @@ not remove noise.*
 ## What the detector does
 
 1. **Voxel filter.** One centroid for each occupied voxel of 0.1 m.
-2. **Ground plane.** 512 random planes get a score: the points near the plane minus the points below it. Real surfaces are seldom
+2. **Ground.** 512 random planes get a score: the points near the plane minus the points below it. Real surfaces are seldom
    below the road, so this score rejects a plane through a hedge or a roof. Least squares then improves the best plane.
+   A road is not a plane, so each of 112 patches (7 rings, 16 sectors) then gets its own small plane.
 3. **Clusters.** A hash grid gives the neighbours within 0.5 m. A graph holds each pair, and connected components join the points.
 4. **Boxes.** Each cluster gets an upright box. The box tries 32 directions and takes the one with the most points near its border.
 
@@ -183,22 +184,31 @@ cluster also contains other things. Split: no cluster has half of the object. Th
 
 † Preliminary, and also the bars in panel (a). Other programs used the GPU and the CPU during this study: the medians of the 5 GPU
 processes at 10 Hz go from 1.7 to 29 ms. These times will be measured again on a quiet machine.
+They are for the ground with one plane. The time of the patches is not measured yet.
 
 **Accuracy.** Boreas has labelled boxes for one dry day. I selected the settings on 14 scans and scored 86 other scans of the same
-drive one time. The labels cover 2,915 objects, and the detector found 83 % of them: 90 % of the cars, 91 % of the cyclists and 76 % of the
+drive one time with each ground model. The labels cover 2,918 objects, and the detector found 85 % of them: 92 % of the cars, 92 % of the cyclists and 77 % of the
 pedestrians. Poles, trees and walls have no label, so I cannot give the number of false objects.
 
 **Where it fails:**
 
-- **People who walk together become one object.** 24 % of the pedestrians merged with a neighbour. A radius of 0.3 m is not a
+- **People who walk together become one object.** 23 % of the pedestrians merged with a neighbour. A radius of 0.3 m is not a
   solution: on the 14 design scans it found 85 % of the objects, and 0.5 m found 87 %.
-- **One plane is not a street.** Within 40 m, the plane is within 0.3 m of the bottom of 89 % of the labelled cars. From 60 to 80 m, this
-  is 60 %. A road that bends needs more than one plane, and this is a planned step.
+- **The ground can have steps.** Each patch has its own plane, and two patches do not always agree at their border. In a patch with few
+  road points, a hedge or a footpath can become the ground.
 - **The direction of a box is approximate.** For the cars that were found, the median error is 6.3° and the 90th percentile is 27°. The
   sensor often sees only one side of a car.
 - **Rain and snow are not tested.** I have one scan from a snowfall. `tools/weather.py` measures complete drives without labels: does
   the ground stay in place, and does a cluster appear again in the next scan? On 91 dry scans it works, but only 56 % of the clusters repeat, because trees
   and hedges split in a new way each time.
+
+| Cars with a ground error above 0.3 m, 86 scans | 0 to 20 m | 20 to 40 m | 40 to 60 m | 60 to 80 m |
+|---|---|---|---|---|
+| One plane | 10 % | 11 % | 31 % | 40 % |
+| Patches (default) | 8 % | 7 % | 10 % | 12 % |
+
+The ground error is the distance between the ground and the bottom of the labelled box. With one plane, the detector found 83 % of the
+objects. I selected the settings of the patches on the same 14 scans, and they come from the same drive as the 86 others.
 
 The clusters are identical to the connected components of SciPy on 100 scans. I did not compare them with PCL.
 
@@ -333,7 +343,7 @@ latency percentiles at the sensor rate.
 
 - Scan and compaction: D. Merrill and M. Garland, [Single-pass Parallel Prefix Scan with Decoupled Look-back](https://research.nvidia.com/publication/2016-03_single-pass-parallel-prefix-scan-decoupled-look-back).
 - Sort: A. Adinets and D. Merrill, [Onesweep](https://arxiv.org/abs/2206.01784).
-- Ground: M. Fischler and R. Bolles, Random Sample Consensus, 1981. The score with the points below the plane is my change.
+- Ground: M. Fischler and R. Bolles, Random Sample Consensus, 1981. The score with the points below the plane is my change. The idea of rings and sectors is from H. Lim, M. Oh and H. Myung, [Patchwork](https://arxiv.org/abs/2108.05560), RA-L 2021. I did not compare with their program.
 - Grid: S. Green, [Particle Simulation using CUDA](https://developer.download.nvidia.com/assets/cuda/files/particles.pdf).
 - Components: J. Jaiganesh and M. Burtscher, [ECL-CC](https://userweb.cs.txstate.edu/~burtscher/research/ECL-CC/), HPDC 2018.
 - Boxes: X. Zhang et al., Efficient L-Shape Fitting for Vehicle Detection Using Laser Scanners, IV 2017. I count points near the border, a simpler form of their closeness score.
