@@ -1,15 +1,24 @@
 # voxelrake
 
-A CUDA and C++20 library that finds the objects in a LiDAR scan. A scan of approximately 220,000 points
-becomes a list of object boxes in 1.6 ms on a laptop GPU. The library has its own kernels for the scan, the sort, the
-voxel filter, the ground plane, the clusters and the boxes. A CPU reference gives the same bits for each stage. The next step is
-the motion of the sensor between scans.
+A CUDA and C++20 library that finds the objects in each LiDAR scan and the motion of the sensor between scans. A scan of
+approximately 220,000 points becomes a list of object boxes in 1.6 ms† on a laptop GPU. All kernels are in this repository, from the
+prefix scan to the registration. A CPU reference gives the same bits for each stage.
+
+† *Preliminary time from a busy machine. It will be measured again on a quiet machine.*
 
 ![A street of cubes turns pale, the cars, people and poles get colours, and a black box appears around each one](docs/images/objects.webp)
 
 *One scan of a street in Toronto from the [Boreas](https://registry.opendata.aws/boreas/) dataset, as voxels of 0.4 m. Ground is grey.
 Each coloured group is one cluster, and the black lines are its box. Only clusters that stand near the ground and are not larger
 than 7 m by 3 m have a colour, because walls and hedges are also clusters. The detector does not know the type of an object.*
+
+### A map from the scans alone
+
+![A map of cubes grows along a street while an orange line shows the path of the car. New cubes are yellow and then turn blue](docs/images/map.webp)
+
+*The odometry follows 70 consecutive Boreas scans (sequence boreas-2021-09-02-11-42) for 94 m, without GNSS or an inertial sensor.
+New cubes are yellow. A script makes the cubes of 0.5 m from the filtered points and the poses. It shows a cube after two scans
+have a point in it. The map in the library holds one Gaussian distribution for each voxel of 1 m.*
 
 ### From points to voxels
 
@@ -23,7 +32,7 @@ are the output of the demo program. The picture shows the part of the scene with
 ![A car drives down a street with trees. Each LiDAR scan shows as blue cubes that move toward and past the camera](docs/images/drive.webp)
 
 *70 consecutive Boreas scans (sequence boreas-2021-09-02-11-42), at the 10 Hz of the sensor, voxels of
-0.4 m. The demo program filters each scan alone, and it builds no map: the library has no odometry. The
+0.4 m. The demo program filters each scan alone and builds no map. The
 camera keeps its position relative to the sensor, so the street moves past. The voxel grid also moves with
 the sensor, so the cubes change from scan to scan. The first and last frames show the points, and the last
 0.4 s fades into the first frame.*
@@ -38,9 +47,9 @@ the same camera. I selected the two scans with the poses of the dataset: the sen
 come from the air near the car, and the voxel filter keeps them. It decreases the number of points and does
 not remove noise.*
 
-![Block diagram: upload, voxel filter, ground plane, clusters and object boxes are complete; deskew and motion are planned](docs/images/pipeline.svg)
+![Block diagram: after the upload, one branch goes from deskew to the pose, and one branch goes from the voxel filter to the object boxes](docs/images/pipeline.svg)
 
-*Solid grey boxes exist now. Dashed boxes are planned.*
+*The two branches are the classes `Odometry` and `ObjectDetector`. You can use each one alone. The detector does not deskew the scan.*
 
 ## What the detector does
 
@@ -57,6 +66,16 @@ All four stages have these properties:
 - **No allocation in the frame loop, and no silent loss.** If a frame needs more memory than the limits, `run` returns `kCapacity`
   with the necessary number and no output.
 - **Bad points are rejected and counted.** This applies to NaN, to infinity and to points out of the range.
+
+## What the odometry does
+
+1. **Deskew.** The sensor moves while it turns. Each point goes to the reference time of its scan, with the motion between the last two scans.
+2. **Normals.** Each filtered point gets a normal from its neighbours within 1 m.
+3. **Registration.** Voxelized GICP moves the scan to the map. Each voxel of the map is a Gaussian distribution, and points with a
+   large error get a small weight.
+4. **Map.** The scan goes into the map, and voxels farther than 150 m from the sensor go away.
+
+The odometry has the same three properties as the detector. I compared the CPU and the GPU on the 70 scans, and each pose is identical.
 
 ## The voxel filter
 
@@ -94,13 +113,15 @@ To use real data, download 20 scans (103 MB) to `~/.cache/lidar-scans/boreas`:
 tools/fetch_boreas.sh
 build/release/demo/demo --scan <file.bin> --leaf 0.2 --out /tmp/scan   # writes two PLY files
 build/release/demo/detect <file.bin> ...                               # one JSON line for each scan
+build/release/demo/odometry <file.bin> <file.bin> ...                  # consecutive scans, one pose for each
 ```
 
-To make the drive and the snowfall animations again, download 72 more scans (384 MB). The script needs
+To make the map, the drive and the snowfall animations again, download 72 more scans (384 MB). The script needs
 the Python packages in `tools/requirements.txt`.
 
 ```bash
 tools/fetch_boreas.sh "" tools/boreas_scenes.txt
+python3 tools/map_scene.py
 python3 tools/scenes.py drive
 python3 tools/scenes.py seasons
 ```
@@ -153,9 +174,13 @@ library with many threads would be faster than this baseline.
 and ends with the boxes in host memory. (b) Found: one cluster has a point IoU above 0.5 with the labelled box. Merged: the
 cluster also contains other things. Split: no cluster has half of the object. The rest is neither. The numbers above the bars are the labelled objects with 10 or more voxels.*
 
-The full detector has a median of 1.6 ms on the GPU and 97 ms on one CPU thread. At 10 Hz, the GPU median is
-2.1 ms. Other programs used the GPU and the CPU during this study, so the slow frames say nothing about this library: the medians
-of the 5 processes at 10 Hz go from 1.7 to 29 ms. Thus I give no p99 here.
+| Full detector, wall time [ms] | Tight loop p50 | 10 Hz p50 | p99 |
+|---|---|---|---|
+| Native, with transfers | 1.6† | 2.1† | to be measured |
+| CPU, 1 thread | 97† | 108† | to be measured |
+
+† Preliminary, and also the bars in panel (a). Other programs used the GPU and the CPU during this study: the medians of the 5 GPU
+processes at 10 Hz go from 1.7 to 29 ms. These times will be measured again on a quiet machine.
 
 **Accuracy.** Boreas has labelled boxes for one dry day. I selected the settings on 14 scans and scored 86 other scans of the same
 drive one time. The labels cover 2,915 objects, and the detector found 83 % of them: 90 % of the cars, 91 % of the cyclists and 76 % of the
@@ -174,6 +199,32 @@ pedestrians. Poles, trees and walls have no label, so I cannot give the number o
   and hedges split in a new way each time.
 
 The clusters are identical to the connected components of SciPy on 100 scans. I did not compare them with PCL.
+
+### Odometry
+
+![Position error against distance, with and without deskew, and the difference between two registration libraries](docs/images/odometry.svg)
+
+*(a) Distance to the reference position after each scan. (b) Motion between two consecutive scans, for 69 pairs. The reference is the
+GNSS and inertial solution of the dataset.*
+
+| 70 scans, 94 m | Mean error over 50 m | Error at the end |
+|---|---|---|
+| With deskew | 0.19 %, 0.25° for each 100 m | 0.20 m |
+| Without deskew | 3.06 %, 0.74° for each 100 m | 2.84 m |
+
+| Odometry with transfers, wall time [ms] | p50 | max |
+|---|---|---|
+| Native | to be measured | to be measured |
+| CPU, 1 thread | to be measured | to be measured |
+
+- **The registration agrees with [small_gicp](https://github.com/koide3/small_gicp).** Both libraries got the same points, voxel sizes and first
+  guess. The median difference between them is 5 mm and the maximum is 14 mm. Without deskew, each one is approximately
+  40 mm from the reference.
+- **This is a short test.** It is one dry street at approximately 50 km/h. The KITTI benchmark uses distances from 100 to 800 m, so the
+  numbers do not compare with its table. I did not test a long drive, a traffic jam, rain or snow.
+- **A fast start fails.** The first guess for the second scan is "no motion". With each second scan, 2.8 m apart, the odometry works.
+  With each third scan, 4.3 m apart, it loses 21 of 24 scans and does not recover. The result then has `tracked = false`.
+- **There is no loop closure**, so the error grows with the distance.
 
 ### Native kernels against CUB
 
@@ -251,7 +302,7 @@ ctest --preset release -L host    # no GPU necessary
 
 Each stage has an oracle that shares no code with it. The primitives are compared with the C++ standard library. The voxel
 filter is compared with a `std::map` of voxels that has its own arithmetic, and the clusters with a search over all pairs of points. The ground
-and the boxes are compared with synthetic planes and cars of known position. A second group of tests compares bits: GPU
+and the boxes are compared with synthetic planes and cars of known position, and the odometry with a synthetic street and a known path. A second group of tests compares bits: GPU
 against CPU, and native against CUB. These pairs share the arithmetic of one header, so they find errors in the parallel code only. The sizes include 0, 1 and the values around each block limit. The inputs include equal,
 sorted and reversed keys, points on voxel borders, negative coordinates, NaN and infinity. The scan and the sort
 run 1,000 times each, the ground and the clusters also 1,000 times, and the filter 500 times, to find races.
@@ -264,12 +315,12 @@ Mature projects do more than this library does now:
 
 - [cupoch](https://github.com/neka-nat/cupoch): voxel filter, neighbour search, registration and clusters on the GPU, with Python.
 - [FAR-LIO](https://github.com/TUMFTM/FAR-LIO): a complete LiDAR-inertial odometry in CUDA.
-- [small_gicp](https://github.com/koide3/small_gicp): fast registration on the CPU, with a parallel voxel filter.
+- [small_gicp](https://github.com/koide3/small_gicp): fast registration on the CPU, with a parallel voxel filter. I compared only the accuracy with it.
 - [gtsam_points](https://github.com/koide3/gtsam_points) and [GLIM](https://github.com/koide3/glim): VGICP factors on the GPU, and SLAM.
 - [sycl_points](https://github.com/fateshelled/sycl_points): filters and registration in SYCL.
 - [cuPCL](https://github.com/NVIDIA-AI-IOT/cuPCL) and [Open3D](https://github.com/isl-org/Open3D): wider toolkits with GPU parts.
 
-I did not measure them. This library has a smaller goal: readable kernels without ROS, exact repeatability, and
+I did not measure the others. This library has a smaller goal: readable kernels without ROS, exact repeatability, and
 latency percentiles at the sensor rate.
 
 ## Credits
@@ -280,8 +331,10 @@ latency percentiles at the sensor rate.
 - Grid: S. Green, [Particle Simulation using CUDA](https://developer.download.nvidia.com/assets/cuda/files/particles.pdf).
 - Components: J. Jaiganesh and M. Burtscher, [ECL-CC](https://userweb.cs.txstate.edu/~burtscher/research/ECL-CC/), HPDC 2018.
 - Boxes: X. Zhang et al., Efficient L-Shape Fitting for Vehicle Detection Using Laser Scanners, IV 2017. I count points near the border, a simpler form of their closeness score.
+- Registration: A. Segal et al., Generalized-ICP, RSS 2009, and K. Koide et al., Voxelized GICP for Fast and Accurate 3D Point Cloud
+  Registration, ICRA 2021. The weights use the kernel of S. Geman and D. McClure, 1987.
 - Block-level scans and reductions: D. Kirk, W. Hwu and I. El Hajj, *Programming Massively Parallel Processors*.
-- Data: K. Burnett et al., [Boreas: A Multi-Season Autonomous Driving Dataset](https://arxiv.org/abs/2203.10168), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The animations and the figure of the leaf sizes show changed versions of the scans: cut to a part of the scene, filtered to voxels, coloured by height and drawn from a new view.
+- Data: K. Burnett et al., [Boreas: A Multi-Season Autonomous Driving Dataset](https://arxiv.org/abs/2203.10168), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The poses in the odometry figure and all scans come from this dataset. The animations and the figure of the leaf sizes show changed versions of the scans: cut to a part of the scene, filtered to voxels, coloured by height and drawn from a new view.
 
 The kernels are written from the papers and contain no code from these sources.
 

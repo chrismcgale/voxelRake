@@ -14,7 +14,9 @@ ctest --preset release -L host               # host tests only
 build/release/demo/demo                      # synthetic scan
 scans=$(tools/fetch_boreas.sh)               # 20 real scans, 103 MB, outside of the repo
 build/release/demo/demo --scan "$(ls "$scans"/*.bin | head -1)" --out /tmp/scan
-python3 tools/measure.py scaling             # also: latency, tail, stalls, detector
+python3 tools/measure.py scaling             # also: latency, tail, stalls, detector, odometry
+tools/run_odometry.sh lidar_poses.csv        # accuracy of the odometry, docs/results/odometry.jsonl
+python3 tools/map_scene.py                   # animation of the map, 4 minutes
 python3 tools/figures.py --scan <file.bin>
 python3 tools/animate.py <file.bin>
 tools/fetch_boreas.sh "" tools/boreas_scenes.txt    # 72 scans, 384 MB
@@ -52,6 +54,8 @@ Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile
   registration. Host and device compile the same functions, without fused multiply-add.
 - `src/cuda/neighbour_grid.cu`, `grid_lookup.cuh`: sorted grid and hash table for radius searches.
 - `ground.cu`, `clusters.cu`, `boxes.cu`, `object_detector.cpp`: the stages of the detector.
+- `registration.cu`, `odometry.cu`: normals, map of Gaussian voxels, Gauss-Newton sums, deskew. The
+  host solves the 6 x 6 system and holds the motion model, so both backends use the same code there.
 - `src/cuda/work.cuh`: all launches, fills and copies. It returns the error of its own calls.
 - `src/cub/`: the same operations through CUB. Only the tests and the benchmark use it.
 - `src/cpu/`, `include/voxelrake/cpu_*.hpp`: the CPU reference.
@@ -84,6 +88,11 @@ and this skill directory.
 
 Newest first.
 
+- Added the registration (VGICP) and the odometry. The settings are the first guess and were not tuned on the
+  70 scans. A change of the leaf sizes there changes the error only a little.
+- The first scan has no known motion and was distorted in the map: this gave an error of 0.13 m in a
+  synthetic test. Now the second scan starts a new map after its deskew.
+- Known limit: the odometry fails if the first two scans are 4.3 m apart, and it does not recover from a loss.
 - An independent review found 10 points. Corrected: old CUDA errors of the user, partial output after
   `kCapacity`, overlapping buffers, use with `add_subdirectory`, GPU tests in the CI build, claims in the README.
 - Added the detector: ground plane, clusters, boxes. The settings come from 14 labelled scans, and

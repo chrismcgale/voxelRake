@@ -37,49 +37,38 @@ def legend_above(fig: plt.Figure, handles: list, height: float = 1.0) -> None:
 
 
 def pipeline() -> None:
-    """Which stages exist now?"""
-    fig, ax = plt.subplots(figsize=(PAGE, 2.15))
-    ax.set(xlim=(-0.5, 100.5), ylim=(1, 29))
+    """Which stages does each class have?"""
+    fig, ax = plt.subplots(figsize=(PAGE, 1.75))
+    ax.set(xlim=(-0.5, 100.5), ylim=(1, 25))
     ax.axis("off")
-    width, height = 12.6, 7.6
+    width, height = 13.4, 7.6
 
-    def box(x: float, y: float, text: str, done: bool = False) -> None:
-        style = {"fc": "#e8e8e8", "ls": "-"} if done else {"fc": "white", "ls": (0, (4, 2.5))}
-        patch = FancyBboxPatch(
-            (x, y),
-            width,
-            height,
-            boxstyle="round,pad=0,rounding_size=0.7",
-            ec="black",
-            lw=0.9,
-            **style,
-        )
-        ax.add_patch(patch)
+    def box(x: float, y: float, text: str) -> None:
+        style = {"boxstyle": "round,pad=0,rounding_size=0.7", "ec": "black", "lw": 0.9}
+        ax.add_patch(FancyBboxPatch((x, y), width, height, fc="#e8e8e8", **style))
         ax.text(x + width / 2, y + height / 2, text, ha="center", va="center", linespacing=1.15)
 
     def arrow(start: tuple, end: tuple) -> None:
         props = {"arrowstyle": "-|>", "lw": 0.9, "color": "black", "shrinkA": 0, "shrinkB": 0}
         ax.annotate("", end, start, arrowprops={**props, "mutation_scale": 9})
 
-    top, middle, bottom = 20.0, 11.0, 2.0
-    axis = middle + height / 2
-    box(0, middle, "Upload\n(pinned)", done=True)
-    box(16, middle, "Deskew", done=True)
-    box(32, middle, "Voxel filter:\nsort, scan", done=True)
-    for x, text in ((53, "Normals"), (70, "VGICP to\nvoxel map"), (87, "Pose, map\nupdate")):
-        box(x, top, text, done=True)
-    for x, text in ((53, "Ground\nplane"), (70, "Grid, graph,\nclusters"), (87, "Object\nboxes")):
-        box(x, bottom, text, done=True)
-    arrow((width, axis), (16, axis))
-    arrow((16 + width, axis), (32, axis))
-    ax.plot([32 + width, 48.5], [axis, axis], "k", lw=0.9)
-    ax.plot([48.5, 48.5], [bottom + height / 2, top + height / 2], "k", lw=0.9)
-    ax.text(49.5, axis, "centroids", va="center", style="italic")
-    for y, label in ((top, "motion"), (bottom, "objects")):
-        arrow((48.5, y + height / 2), (53, y + height / 2))
-        for x in (53 + width, 70 + width):
-            arrow((x, y + height / 2), (x + 17 - width, y + height / 2))
-        ax.text(47.5, y + height / 2, label, ha="right", va="center", style="italic")
+    top, bottom = 14.0, 2.0
+    middle = (top + bottom) / 2
+    axis, fork = middle + height / 2, 21.0
+    columns = (34.0, 51.3, 68.6, 85.9)
+    box(0, middle, "Upload\n(pinned)")
+    ax.plot([width, fork], [axis, axis], "k", lw=0.9)
+    ax.plot([fork, fork], [bottom + height / 2, top + height / 2], "k", lw=0.9)
+    motion = ("Deskew", "Voxel filter\n0.5 m", "Normals,\nVGICP", "Pose, map\nupdate")
+    objects = ("Voxel filter\n0.1 m", "Ground\nplane", "Grid, graph,\nclusters", "Object\nboxes")
+    for y, name, stages in ((top, "motion", motion), (bottom, "objects", objects)):
+        for x, text in zip(columns, stages, strict=True):
+            box(x, y, text)
+        line = y + height / 2
+        arrow((fork, line), (columns[0], line))
+        for a, b in zip(columns, columns[1:], strict=False):
+            arrow((a + width, line), (b, line))
+        ax.text(fork + 5.8, line + 0.8, name, ha="center", va="bottom", style="italic")
     save(fig, "pipeline.svg")
 
 

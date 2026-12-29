@@ -16,11 +16,11 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from animate import OVERSAMPLE, Camera, draw_cubes, height_colour, load_font, save_webp
+from animate import OVERSAMPLE, Camera, draw_cubes, height_colour, save_webp
 from PIL import Image, ImageDraw
 from plot_style import IMAGES, ROOT
 from ply import positions, read_ply
-from scenes import listed_scans
+from scenes import listed_scans, title
 
 LEAF = 0.5
 FPS = 10
@@ -71,7 +71,7 @@ def main() -> None:
     )
     seen: dict[tuple, int] = {}
     born: dict[tuple, int] = {}
-    frames = []
+    frames, labels = [], []
     distance = 0.0
     for i, (pose, points) in enumerate(zip(poses, clouds, strict=True)):
         near = points[np.linalg.norm(points[:, :2], axis=1) < RADIUS]
@@ -95,18 +95,19 @@ def main() -> None:
         draw_path(image, camera, path[: i + 1])
         size = (camera.width // OVERSAMPLE, camera.height // OVERSAMPLE)
         image = image.resize(size, Image.Resampling.LANCZOS)
-        draw = ImageDraw.Draw(image)
-        text = f"scan {i + 1} of {len(poses)}: {distance:.0f} m, {len(cells):,} voxels"
-        draw.rectangle((0, 0, draw.textlength(text, font=load_font()) + 24, 33), fill="white")
-        draw.text((14, 6), text, fill="black", font=load_font())
+        labels.append(f"scan {i + 1} of {len(poses)}: {distance:.0f} m, {len(cells):,} voxels")
         frames.append(image)
     if args.preview:
+        title(frames[0], labels[0])
         frames[0].save(args.preview)
         return
     first = frames[0].copy()
-    frames += [frames[-1]] * HOLD
+    frames += [frames[-1].copy() for _ in range(HOLD)]
+    labels += [labels[-1]] * HOLD
     for k, weight in enumerate((0.25, 0.5, 0.75), start=-3):
         frames[k] = Image.blend(frames[k], first, weight)
+    for image, label in zip(frames, labels, strict=True):
+        title(image, label)
     save_webp(frames, IMAGES / "map.webp", FPS, quality=36)
 
 

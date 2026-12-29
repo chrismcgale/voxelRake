@@ -4,6 +4,7 @@
     tools/measure.py scaling   native, CUB and CPU against the input size (approximately 5 min)
     tools/measure.py latency   the voxel filter in a tight loop and at 10 Hz (approximately 15 min)
     tools/measure.py detector  the object detector and its stages, GPU and CPU (approximately 8 min)
+    tools/measure.py odometry  70 consecutive scans, GPU and CPU (approximately 2 min)
     tools/measure.py tail      one changed condition at a time, at 10 Hz (approximately 25 min)
     tools/measure.py stalls    small kernels after pauses of random length (approximately 15 min)
 
@@ -16,6 +17,7 @@ import argparse
 import json
 import os
 import random
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -113,6 +115,30 @@ def stall_cases() -> list[dict]:
     ]
 
 
+def odometry_cases() -> list[dict]:
+    """The scans of the drive in boreas_scenes.txt, one after the other without a pause."""
+    lines = (ROOT / "tools/boreas_scenes.txt").read_text().splitlines()
+    scans = [SCANS / Path(line.split()[2]).name for line in lines if not line.startswith("#")][:-2]
+    if not all(scan.is_file() for scan in scans):
+        sys.exit("no scans: see the first lines of tools/run_odometry.sh")
+    return [
+        {"case": impl, "args": ["--backend", backend, *map(str, scans)]}
+        for impl, backend in (("native", "gpu"), ("cpu", "cpu"))
+    ]
+
+
+def summary_of_scans(lines: list[str]) -> dict:
+    """The time of each scan. The first 10 scans are the warm-up, and the map is small there."""
+    samples = [1000 * json.loads(line)["ms"] for line in lines][10:]
+    return {
+        "runs": len(samples),
+        "transfers": True,
+        "wall_us": {"p50": statistics.median(samples), "max": max(samples)},
+        "wall_samples_us": samples,
+        "load": {"load_average_1min": os.getloadavg()[0]},
+    }
+
+
 def run_case(program: Path, case: dict) -> dict:
     """Runs one process. A busy case also starts one busy loop for each logical CPU."""
     loops = []
@@ -125,13 +151,16 @@ def run_case(program: Path, case: dict) -> dict:
         for loop in loops:
             loop.kill()
             loop.wait()
-    return {"case": case["case"], **json.loads(out.stdout)}
+    lines = out.stdout.splitlines()
+    result = summary_of_scans(lines) if program.name == "odometry" else json.loads(out.stdout)
+    return {"case": case["case"], **result}
 
 
 STUDIES = {
     "scaling": (scaling_cases, "bench"),
     "latency": (latency_cases, "bench"),
     "detector": (detector_cases, "bench"),
+    "odometry": (odometry_cases, "../demo/odometry"),
     "tail": (tail_cases, "bench"),
     "stalls": (stall_cases, "stall_probe"),
 }
@@ -150,7 +179,9 @@ def main() -> None:
     order = [(repeat, case) for case in cases for repeat in range(args.repeats)]
     random.Random(1).shuffle(order)
     args.out.mkdir(parents=True, exist_ok=True)
-    path = args.out / f"{args.study}.jsonl"
+    # odometry.jsonl has the accuracy, from run_odometry.sh.
+    name = "odometry_time" if args.study == "odometry" else args.study
+    path = args.out / f"{name}.jsonl"
     with path.open("w") as file:
         for position, (repeat, case) in enumerate(order):
             result = {"position": position, "repeat": repeat, **run_case(args.bin / program, case)}

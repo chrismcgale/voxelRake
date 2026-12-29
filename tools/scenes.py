@@ -5,7 +5,7 @@
     tools/scenes.py drive      70 scans that follow each other, at their real speed
     tools/scenes.py seasons    one place in summer and in a snowfall
 
-Each scan is filtered alone, in its sensor frame. The library has no odometry and builds no map.
+Each scan is filtered alone, in its sensor frame. For the odometry, see map_scene.py.
 The camera, the colours and the motion between points and voxels are presentation only.
 """
 

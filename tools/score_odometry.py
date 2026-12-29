@@ -41,7 +41,6 @@ def score(poses: dict, path: Path) -> dict:
         "scans": len(rows),
         "distance_m": round(float(along[-1]), 1),
         "not_tracked": sum(not row["tracked"] for row in rows),
-        "ms_p50": float(np.median([row["ms"] for row in rows[1:]])),
     }
     for distance in DISTANCES:
         shifts, turns = [], []
