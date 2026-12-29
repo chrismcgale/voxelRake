@@ -194,9 +194,7 @@ pedestrians. Poles, trees and walls have no label, so I cannot give the number o
   is 60 %. A road that bends needs more than one plane, and this is a planned step.
 - **The direction of a box is approximate.** For the cars that were found, the median error is 6.3° and the 90th percentile is 27°. The
   sensor often sees only one side of a car.
-- **Rain and snow are not tested.** I have one scan from a snowfall. `tools/weather.py` measures complete drives without labels: does
-  the ground stay in place, and does a cluster appear again in the next scan? On 91 dry scans it works, but only 56 % of the clusters repeat, because trees
-  and hedges split in a new way each time.
+- **There are no labels for rain and snow.** I tested both without labels, see "Sun, snow and rain".
 
 The clusters are identical to the connected components of SciPy on 100 scans. I did not compare them with PCL.
 
@@ -220,11 +218,35 @@ GNSS and inertial solution of the dataset.*
 - **The registration agrees with [small_gicp](https://github.com/koide3/small_gicp).** Both libraries got the same points, voxel sizes and first
   guess. The median difference between them is 5 mm and the maximum is 14 mm. Without deskew, each one is approximately
   40 mm from the reference.
-- **This is a short test.** It is one dry street at approximately 50 km/h. The KITTI benchmark uses distances from 100 to 800 m, so the
-  numbers do not compare with its table. I did not test a long drive, a traffic jam, rain or snow.
+- **The 70 scans are a short test** on one dry street at approximately 50 km/h. The next section has longer drives.
 - **A fast start fails.** The first guess for the second scan is "no motion". With each second scan, 2.8 m apart, the odometry works.
   With each third scan, 4.3 m apart, it loses 21 of 24 scans and does not recover. The result then has `tracked = false`.
 - **There is no loop closure**, so the error grows with the distance.
+
+### Sun, snow and rain
+
+![Position error of three drives, and the share of scans with a wrong ground height along the road](docs/images/weather.svg)
+
+*2,000 consecutive Boreas scans in each condition, on the same road: boreas-2021-09-02-11-42 (sun), boreas-2021-01-26-11-22 (snow) and
+boreas-2021-04-29-15-55 (rain). (b) shows the share for each 100 m of the road.*
+
+| | Sun | Snow | Rain |
+|---|---|---|---|
+| Distance | 1.82 km | 1.77 km | 1.75 km |
+| Scans that the odometry lost | 0 | 0 | 0 |
+| Mean odometry error over 100 to 800 m | 0.47 % | 0.28 % | 0.34 % |
+| Position error at the end | 20 m | 17 m | 17 m |
+| Places with a wrong ground height | 5.9 % | 7.8 % | 9.2 % |
+| Clusters that appear again in the next scan | 58 % | 50 % | 52 % |
+
+- **The odometry works in all three drives.** In the dry drive, 18 of the 20 m at the end are vertical. In snow and rain, the horizontal
+  part is also 10 m. This is one drive for each condition, so the table does not show that snow is better than sun. The error uses the distances of the KITTI benchmark, but the data is not KITTI.
+- **The place has more effect on the ground than the weather.** A height is wrong if it differs by more than 0.3 m from the median height of the
+  sensor on the dry drive. The worst part, near 1.6 km, is bad in all three drives.
+- **The clusters are less stable in snow and rain.** Trees and hedges split in a new way in each scan, also on the dry drive. Without labels, I
+  cannot say how many of the other clusters are snow, spray or real objects.
+- **Limits.** The rain is light: drops on the camera and a wet road. The table gives each 10 m of the road the same weight, because a car that waits for
+  30 s sees one place 300 times.
 
 ### Native kernels against CUB
 

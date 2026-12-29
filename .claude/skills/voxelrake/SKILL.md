@@ -88,6 +88,9 @@ and this skill directory.
 
 Newest first.
 
+- Weather benchmark: 2,000 scans each in sun, snow and rain on the same road. The odometry lost no scan. The
+  ground plane fails at the same places in all three drives. Compare places, not scans: 147 of the 365
+  bad rain scans were one stop of the car. `tools/weather_places.py` does this.
 - Added the registration (VGICP) and the odometry. The settings are the first guess and were not tuned on the
   70 scans. A change of the leaf sizes there changes the error only a little.
 - The first scan has no known motion and was distorted in the map: this gave an error of 0.13 m in a

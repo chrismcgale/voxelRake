@@ -167,6 +167,29 @@ def odometry() -> None:
     save(fig, "odometry.svg")
 
 
+def weather() -> None:
+    """Does rain or snow change the drift and the ground on the same road?"""
+    drives = json.loads((RESULTS / "weather.json").read_text())["drives"]
+    colours = {"sun": "#E69F00", "snow": "#0072B2", "rain": "black"}
+    fig, (left, right) = plt.subplots(1, 2, figsize=(PAGE, 2.4))
+    for k, drive in enumerate(drives):
+        name, motion = drive["condition"], drive["odometry"]
+        colour = colours[name]
+        left.plot(np.array(motion["along_m"]) / 1000, motion["error_m"], color=colour, label=name)
+        shares = [np.nan if s is None else 100 * s for s in drive["wrong_height_by_100_m"]]
+        x = (np.arange(len(shares)) + 0.5) / 10 + (k - 1) * 0.027
+        right.bar(x, shares, 0.027, color=colour, label=name, zorder=2)
+    left.set(xlim=(0, None), ylim=(0, None), xlabel="distance [km]", ylabel="position error [m]")
+    left.set_title("(a) Odometry, 2,000 scans each")
+    right.set(xlim=(0, 1.9), ylim=(0, 100), xlabel="place on the road [km]")
+    right.set_ylabel("wrong ground height [%]")
+    right.set_title("(b) Ground plane at the same places")
+    left.legend()
+    right.legend(loc="upper left")
+    fig.tight_layout()
+    save(fig, "weather.svg")
+
+
 def scaling() -> None:
     """At which input sizes does each implementation win?"""
     rows = load("scaling")
@@ -380,7 +403,16 @@ def main() -> None:
     parser.add_argument("--demo", type=Path, default=ROOT / "build/release/demo/demo")
     parser.add_argument(
         "--only",
-        choices=("pipeline", "detector", "odometry", "scaling", "latency", "stalls", "leaf_sizes"),
+        choices=(
+            "pipeline",
+            "detector",
+            "odometry",
+            "weather",
+            "scaling",
+            "latency",
+            "stalls",
+            "leaf_sizes",
+        ),
     )
     args = parser.parse_args()
     plot_style.apply()
@@ -388,6 +420,7 @@ def main() -> None:
         "pipeline": pipeline,
         "detector": detector,
         "odometry": odometry,
+        "weather": weather,
         "scaling": scaling,
         "latency": latency,
         "stalls": stalls,
