@@ -151,9 +151,8 @@ class Odometry(unittest.TestCase):
             odometry = voxelrake.Odometry(backend=backend)
             for k in range(5):
                 scan = np.zeros((len(world), 4), np.float32)
-                # Without noise, a wall exactly on a voxel border finds no voxel.
-                noise = np.random.default_rng(k).normal(0, 0.02, world.shape)
-                scan[:, :3] = world - (0.5 * k, 0, 0) + noise
+                # No noise: each surface is exactly on a voxel border, the worst case.
+                scan[:, :3] = world - (0.5 * k, 0, 0)
                 out = odometry.run(scan, 0.1 * k)
                 self.assertTrue(out["tracked"])
             np.testing.assert_allclose(out["pose"][:3, 3], (2, 0, 0), atol=0.03)

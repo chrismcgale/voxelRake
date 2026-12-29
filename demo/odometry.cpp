@@ -1,6 +1,7 @@
 // Runs the odometry on consecutive scans of one drive and writes one JSON line for each scan.
 //
-//   odometry [--backend gpu|cpu] [--no-deskew] [--leaf m] [--map-leaf m] [--normal-radius m]
+//   odometry [--backend gpu|cpu] [--no-deskew] [--no-adjacent] [--leaf m] [--map-leaf m]
+//   [--normal-radius m]
 //            [--kernel k] [--points-dir directory] scan.bin ...
 //
 // --points-dir: writes the filtered points of each scan, without the motion, in the sensor frame.
@@ -69,6 +70,8 @@ int run(int argc, char** argv) {
             paths.emplace_back(name);
         } else if (name == "--no-deskew") {
             use_times = false;
+        } else if (name == "--no-adjacent") {
+            config.registration.use_adjacent = false;
         } else if (i + 1 == argc) {
             throw std::invalid_argument("missing value");
         } else if (name == "--backend") {

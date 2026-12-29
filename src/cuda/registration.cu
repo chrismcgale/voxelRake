@@ -138,14 +138,20 @@ __global__ void copy_near_kernel(MapView from, MapView to, double x, double y, d
 }
 
 __global__ void equations_kernel(const Point4* points, const Point4* normals, std::uint32_t n,
-                                 Transform pose, MapView map, float kernel, NormalEquations* sum) {
+                                 Transform pose, MapView map, float kernel, bool use_adjacent,
+                                 NormalEquations* sum) {
     __shared__ std::int64_t warp_sums[kWarps][kEquationTerms];
     const std::uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
     NormalEquations one{};
     if (i < n && in_registration_range(points[i])) {
         const Point4 q = rotate(pose, points[i]);
-        const std::uint64_t key = locate(q, pose.t, map.config).key;
-        const std::uint32_t slot = find_slot(map, key);
+        const MapPoint where = locate(q, pose.t, map.config);
+        std::uint64_t key = where.key;
+        std::uint32_t slot = find_slot(map, key);
+        for (int rank = 0; use_adjacent && slot == kNoSlot && rank < 3; ++rank) {
+            key = adjacent_key(where, rank, map.config);
+            slot = find_slot(map, key);
+        }
         if (slot != kNoSlot) {
             const GaussianSums voxel = map.sums[slot];
             one = point_equations(q, relative_mean(voxel, key, pose.t, map.config),
@@ -318,7 +324,7 @@ Status GaussianMap::align(DeviceSpan<const Point4> points, DeviceSpan<const Poin
         work.launch(detail::blocks_for(points.size, detail::kThreads), detail::equations_kernel,
                     points.data, normals.data, points.size,
                     detail::to_transform(result.map_from_sensor), view(),
-                    static_cast<float>(config.kernel), sum);
+                    static_cast<float>(config.kernel), config.use_adjacent, sum);
         work.download(host_equations_.data(), equations_.data(), detail::kEquationTerms);
         if (!work.ok()) {
             return work.status();

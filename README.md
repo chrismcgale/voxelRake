@@ -73,7 +73,7 @@ All four stages have these properties:
 1. **Deskew.** The sensor moves while it turns. Each point goes to the reference time of its scan, with the motion between the last two scans.
 2. **Normals.** Each filtered point gets a normal from its neighbours within 1 m.
 3. **Registration.** Voxelized GICP moves the scan to the map. Each voxel of the map is a Gaussian distribution, and points with a
-   large error get a small weight.
+   large error get a small weight. A point in an empty voxel looks in up to three adjacent voxels, the nearest border first.
 4. **Map.** The scan goes into the map, and voxels farther than 150 m from the sensor go away.
 5. **Recovery.** If the scan does not fit the map, a second search uses 4 m voxels and the last good scan. The first motion of a
    drive always gets this search, and the pose with the lower error wins.
@@ -240,7 +240,7 @@ GNSS and inertial solution of the dataset.*
 | 70 scans, 94 m | Mean error over 50 m | Error at the end |
 |---|---|---|
 | With deskew | 0.19 %, 0.25° for each 100 m | 0.20 m |
-| Without deskew | 3.06 %, 0.74° for each 100 m | 2.84 m |
+| Without deskew | 2.99 %, 0.72° for each 100 m | 2.75 m |
 
 | Odometry with transfers, wall time [ms] | p50 | max |
 |---|---|---|
@@ -248,18 +248,16 @@ GNSS and inertial solution of the dataset.*
 | CPU, 1 thread | to be measured | to be measured |
 
 - **The registration agrees with [small_gicp](https://github.com/koide3/small_gicp).** Both libraries got the same points, voxel sizes and first
-  guess. The median difference between them is 5 mm and the maximum is 14 mm. Without deskew, each one is approximately
+  guess. The median difference between them is 6 mm and the maximum is 16 mm. Without deskew, each one is approximately
   40 mm from the reference.
 - **This is a short test.** It is one dry street at approximately 50 km/h. The KITTI benchmark uses distances from 100 to 800 m, so the
   numbers do not compare with its table. I did not test a long drive, a traffic jam, rain or snow.
-- **A fast start has a limit.** The first guess for the second scan is "no motion". With each third scan, the start step is 4.3 m,
-  and the odometry follows all 24 scans. With each fourth scan, it loses 17 of 18 scans.
+- **A fast start has a limit.** The first guess for the second scan is "no motion". With each fourth scan, the start step is 5.7 m, and
+  the odometry follows all 18 scans. With each fifth scan, it is 7.1 m, and the odometry loses 13 of 14 scans.
 - **A wrong pose can look good.** In a synthetic street, a start step of 3 m gives a wrong pose that counts as tracked. The street
   has equal walls and few objects, so two positions look almost the same.
 - **A new map breaks the path.** After three lost scans, the odometry starts a new map at its prediction. The result then has
   `restarted = true`, and the motion during the loss is not known.
-- **A surface can miss its voxel.** Each point looks only in the voxel around it. If a wall moves across a voxel border in the first step,
-  it finds no partner. In a synthetic scene with one such wall, the first step was wrong by 0.44 m and counted as tracked.
 - **There is no loop closure**, so the error grows with the distance.
 
 ### Native kernels against CUB

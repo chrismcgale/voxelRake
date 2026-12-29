@@ -13,7 +13,6 @@ scans is a common error of both libraries.
 import argparse
 import json
 import subprocess
-import time
 from pathlib import Path
 
 import numpy as np
@@ -33,20 +32,16 @@ def read_points(path: Path) -> np.ndarray:
 
 
 def align_small_gicp(target: np.ndarray, source: np.ndarray, threads: int) -> tuple:
-    start = time.perf_counter()
     clouds = []
     for points in (target, source):
         cloud, _ = small_gicp.preprocess_points(
             points, downsampling_resolution=LEAF, num_threads=threads
         )
         clouds.append(cloud)
-    prepared = time.perf_counter()
     voxels = small_gicp.GaussianVoxelMap(MAP_LEAF)
     voxels.insert(clouds[0])
     result = small_gicp.align(voxels, clouds[1], num_threads=threads, max_iterations=30)
-    end = time.perf_counter()
-    # One scan is prepared for each new pair in a real odometry.
-    return result.T_target_source, bool(result.converged), 1000 * (end - (start + prepared) / 2)
+    return result.T_target_source, bool(result.converged)
 
 
 def difference(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
@@ -63,7 +58,7 @@ def main() -> None:
     args = parser.parse_args()
     poses = read_poses(args.poses)
     truth = [as_matrix(*poses[int(scan.stem)]) for scan in args.scans]
-    rows, times, failed = [], [], [0, 0]
+    rows, failed = [], [0, 0]
     for i in range(len(args.scans) - 1):
         pair = args.scans[i : i + 2]
         lines = subprocess.run(
@@ -71,10 +66,9 @@ def main() -> None:
         ).stdout.splitlines()
         own = json.loads(lines[1])
         pose = np.vstack([np.reshape(own["pose"], (3, 4)), [0, 0, 0, 1]])
-        other, converged, milliseconds = align_small_gicp(*map(read_points, pair), args.threads)
+        other, converged = align_small_gicp(*map(read_points, pair), args.threads)
         failed[0] += not own["tracked"]
         failed[1] += not converged
-        times.append(milliseconds)
         reference = np.linalg.inv(truth[i]) @ truth[i + 1]
         rows.append(
             [*difference(reference, pose), *difference(reference, other), *difference(pose, other)]
@@ -91,7 +85,6 @@ def main() -> None:
             "turn_deg_max": round(float(turn.max()), 4),
             "shift_m": [round(float(s), 4) for s in shift],
         }
-    report["small_gicp"] = {"threads": args.threads, "ms_p50": round(float(np.median(times)), 1)}
     print(json.dumps(report))
 
 

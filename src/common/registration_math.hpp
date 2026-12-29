@@ -166,6 +166,37 @@ HOST_DEVICE_INLINE MapPoint locate(const Point4& rotated, const double t[3],
     return out;
 }
 
+// The voxel on the other side of the border number `rank`: 0 is the nearest border of the voxel
+// that contains the point, 2 is the third nearest. Of two equal distances, x comes before y before
+// z.
+HOST_DEVICE_INLINE std::uint64_t adjacent_key(const MapPoint& where, int rank,
+                                              const MapConfig& config) {
+    if (where.key == kRejectedKey) {
+        return kRejectedKey;
+    }
+    double distance[3];
+    for (int k = 0; k < 3; ++k) {
+        distance[k] = where.offset[k] < 0.5 ? where.offset[k] : 1.0 - where.offset[k];
+    }
+    int axis = 0;
+    for (int k = 0; k < 3; ++k) {
+        int before = 0;
+        for (int j = 0; j < 3; ++j) {
+            before += distance[j] < distance[k] || (distance[j] == distance[k] && j < k) ? 1 : 0;
+        }
+        axis = before == rank ? k : axis;
+    }
+    const std::uint32_t shift = static_cast<std::uint32_t>(axis) * config.axis_bits;
+    const std::uint64_t last = (std::uint64_t{1} << config.axis_bits) - 1;
+    const std::uint64_t cell = where.key >> shift & last;
+    const bool down = where.offset[axis] < 0.5;
+    if (cell == (down ? 0 : last)) {
+        return kRejectedKey;  // out of the map range
+    }
+    const std::uint64_t step = std::uint64_t{1} << shift;
+    return down ? where.key - step : where.key + step;
+}
+
 HOST_DEVICE_INLINE GaussianSums point_gaussian(const MapPoint& where, const Symmetric3& c) {
     const auto fixed = [](float value) { return llrintf(value * kCovarianceSteps); };
     return {1,

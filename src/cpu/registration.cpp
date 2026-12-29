@@ -209,7 +209,11 @@ Status GaussianMap::align(std::span<const Point4> points, std::span<const Point4
                 continue;
             }
             const Point4 q = detail::rotate(pose, points[i]);
-            const auto voxel = voxels_.find(detail::locate(q, pose.t, config_).key);
+            const detail::MapPoint where = detail::locate(q, pose.t, config_);
+            auto voxel = voxels_.find(where.key);
+            for (int rank = 0; config.use_adjacent && voxel == voxels_.end() && rank < 3; ++rank) {
+                voxel = voxels_.find(detail::adjacent_key(where, rank, config_));
+            }
             if (voxel == voxels_.end()) {
                 continue;
             }
