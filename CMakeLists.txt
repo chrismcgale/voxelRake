@@ -29,6 +29,8 @@ add_library(${PROJECT_NAME}_host STATIC src/cpu/status.cpp src/cpu/voxel_filter.
                                          src/cpu/registration.cpp src/cpu/odometry.cpp)
 target_include_directories(${PROJECT_NAME}_host PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                                        $<INSTALL_INTERFACE:include>)
+# The public headers need C++20, also in a project that uses add_subdirectory.
+target_compile_features(${PROJECT_NAME}_host PUBLIC cxx_std_20)
 target_link_libraries(${PROJECT_NAME}_host PRIVATE ${PROJECT_NAME}_warnings)
 # The CPU and the GPU must round each float operation in the same way. See src/common.
 target_compile_options(${PROJECT_NAME}_host PRIVATE -ffp-contract=off)
@@ -60,6 +62,7 @@ if(VR_CUDA)
     target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_host CUDA::cudart
                                           PRIVATE ${PROJECT_NAME}_warnings)
     add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
+    target_compile_features(${PROJECT_NAME} PUBLIC cuda_std_20)
 
     if(VR_CUB)
         add_library(${PROJECT_NAME}_cub STATIC src/cub/cub_reference.cu)
