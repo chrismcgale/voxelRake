@@ -12,7 +12,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=${WORK:-$HOME/.cache/voxelrake-ros}
 cuda=${CUDA_HOME:-/opt/cuda}
 mkdir -p "$work"
-options=(--rm --network none -v "$root:/repository:ro" -v "$work:/work" -w /work)
+# A scan has some megabytes. The normal transport of ROS loses such messages.
+options=(--rm --init --network none --shm-size 1g -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+         -e FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA -v "$root:/repository:ro" -v "$work:/work" -w /work)
 [[ -n ${SCANS:-} ]] && options+=(-v "$SCANS:/scans:ro")
 if [[ -x $cuda/bin/nvcc ]] && compgen -G '/var/run/cdi/nvidia*' /etc/cdi/nvidia* > /dev/null; then
     options+=(--device nvidia.com/gpu=all -v "$cuda:/opt/cuda:ro" -e CUDACXX=/opt/cuda/bin/nvcc)

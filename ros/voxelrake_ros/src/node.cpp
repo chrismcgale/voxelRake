@@ -84,9 +84,11 @@ Node::Node(const rclcpp::NodeOptions& options) : rclcpp::Node("voxelrake", optio
     buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
     listener_ = std::make_unique<tf2_ros::TransformListener>(*buffer_);
     broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+    rclcpp::SubscriptionOptions subscription;  // parameters qos_overrides./points.subscription.*
+    subscription.qos_overriding_options = rclcpp::QosOverridingOptions::with_default_policies();
     clouds_ = create_subscription<sensor_msgs::msg::PointCloud2>(
         "points", rclcpp::SensorDataQoS(),
-        [this](const sensor_msgs::msg::PointCloud2& message) { on_cloud(message); });
+        [this](const sensor_msgs::msg::PointCloud2& message) { on_cloud(message); }, subscription);
 }
 
 Node::~Node() = default;

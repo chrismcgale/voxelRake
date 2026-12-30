@@ -14,7 +14,6 @@ from pathlib import Path
 
 import rclpy
 from nav_msgs.msg import Odometry
-from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2, PointField
 
 NAMES = ("x", "y", "z", "intensity", "laser", "time")
@@ -53,7 +52,7 @@ def main() -> int:
 
     rclpy.init()
     node = rclpy.create_node("play_boreas")
-    publisher = node.create_publisher(PointCloud2, "points", qos_profile_sensor_data)
+    publisher = node.create_publisher(PointCloud2, "points", 5)  # reliable
     poses = {}
 
     def keep(msg: Odometry) -> None:
@@ -63,9 +62,11 @@ def main() -> int:
 
     node.create_subscription(Odometry, "/voxelrake/odometry", keep, 100)
     for _ in range(100):
-        if publisher.get_subscription_count():
+        if publisher.get_subscription_count() and node.count_publishers("/voxelrake/odometry"):
             break
         rclpy.spin_once(node, timeout_sec=0.1)
+    for _ in range(20):  # the two directions do not connect at the same time
+        rclpy.spin_once(node, timeout_sec=0.05)
     missing = 0
     for path in paths:
         publisher.publish(message(path, args.frame))

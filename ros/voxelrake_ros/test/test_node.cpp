@@ -107,7 +107,8 @@ Outputs run(bool gpu, const Pose& base_from_sensor, bool bad_cloud_first) {
         })) << "scan "
             << i;
     }
-    spin_until([&] { return out.maps.size() >= 2 && out.transforms.size() >= 2; });
+    spin_until(
+        [&] { return !out.paths.empty() && !out.maps.empty() && out.transforms.size() >= 2; });
     return out;
 }
 
