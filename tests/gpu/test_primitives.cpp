@@ -202,7 +202,7 @@ TEMPLATE_TEST_CASE("compaction keeps the selected elements in order", "", u32, P
             const DeviceBuffer<TestType> device_out(n);
             const DeviceBuffer<u32> count(1);
             const ScanWorkspace workspace(n);
-            REQUIRE(compact<TestType>(device_in.span(), device_flags.data(), device_out.span(),
+            REQUIRE(compact<TestType>(device_in.span(), device_flags.span(), device_out.span(),
                                       count.data(), workspace, stream.get())
                         .ok());
             stream.wait();
@@ -279,7 +279,18 @@ TEST_CASE("primitives report a small buffer or a bad argument") {
     CHECK(is_capacity(inclusive_scan(a.span(), b.first(99), scan_100, stream.get()), 100));
     CHECK(is_capacity(reduce_sum<u32>(a.span(), b.data(), reduce_50, stream.get()), 100));
     CHECK(is_capacity(
-        compact<u32>(a.span(), flags.data(), b.first(99), b.data(), scan_100, stream.get()), 100));
+        compact<u32>(a.span(), flags.span(), b.first(99), b.data(), scan_100, stream.get()), 100));
+    const auto is_invalid = [](const Status& s) { return s.code == StatusCode::kInvalidArgument; };
+    const DeviceBuffer<u32> count(1);
+    CHECK(is_invalid(
+        compact<u32>(a.span(), flags.first(99), b.span(), count.data(), scan_100, stream.get())));
+    CHECK(is_invalid(compact<u32>(a.first(50), flags.first(50), {a.data() + 49, 50}, count.data(),
+                                  scan_100, stream.get())));
+    CHECK(compact<u32>(a.first(50), flags.first(50), {a.data() + 50, 50}, count.data(), scan_100,
+                       stream.get())
+              .ok());
+    SortKeys<u32> overlapping{a.span(), a.span()};
+    CHECK(is_invalid(radix_sort(overlapping, 16, sort_16_bits, stream.get())));
     SortKeys<u32> keys{a.span(), b.span()};
     CHECK(is_capacity(radix_sort(keys, 32, sort_50, stream.get()), 100));
     keys.spare_keys = b.first(99);

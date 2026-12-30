@@ -3,6 +3,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 #include "voxelrake/status.hpp"
@@ -17,9 +18,12 @@ constexpr std::uint32_t blocks_for(std::uint64_t items, std::uint32_t items_per_
     return static_cast<std::uint32_t>((items + items_per_block - 1) / items_per_block);
 }
 
-inline Status launch_status() {
-    const cudaError_t error = cudaGetLastError();
-    return error == cudaSuccess ? Status::success() : Status::device(error);
+// True if [a, a + a_count) and [b, b + b_count) have a common byte.
+template <class A, class B>
+bool overlap(const A* a, std::size_t a_count, const B* b, std::size_t b_count) {
+    const auto a_begin = reinterpret_cast<std::uintptr_t>(a);
+    const auto b_begin = reinterpret_cast<std::uintptr_t>(b);
+    return a_begin < b_begin + b_count * sizeof(B) && b_begin < a_begin + a_count * sizeof(A);
 }
 
 template <class T>

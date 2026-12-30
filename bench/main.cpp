@@ -35,6 +35,12 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
+// The other operations use random values.
+bool uses_scan(const std::string& operation) {
+    return operation == "voxel" || operation == "detect" || operation == "ground" ||
+           operation == "clusters" || operation == "boxes";
+}
+
 struct Options {
     OperationConfig operation{.operation = "voxel", .implementation = "native"};
     std::string scan;
@@ -68,9 +74,10 @@ T parse_number(std::string_view text) {
 }
 
 constexpr const char* kUsage =
-    "bench --op scan|reduce|compact|sort32|sort64|voxel --impl native|cub|cpu\n"
+    "bench --op scan|reduce|compact|sort32|sort64|voxel|detect|ground|clusters|boxes --impl "
+    "native|cub|cpu\n"
     "      [--n N] [--key-bits B]                       input of the primitives\n"
-    "      [--scan file.bin] [--leaf M] [--axis-bits B] [--transfers]   voxel only\n"
+    "      [--scan file.bin] [--leaf M] [--axis-bits B] [--transfers]   voxel and detector\n"
     "      [--period-ms P]      0 for a tight loop (default), 100 for a 10 Hz sensor\n"
     "      [--jitter-ms J]      random phase of each frame, to avoid aliasing with the driver\n"
     "      [--warmup N] [--runs N] [--samples] [--probe]\n"
@@ -273,7 +280,7 @@ void run(const Options& options) {
     detail::require_cuda(cudaSetDeviceFlags(flags), "set the wait mode");
 
     std::vector<Point4> points;
-    if (options.operation.operation == "voxel") {
+    if (uses_scan(options.operation.operation)) {
         points = options.scan.empty() ? io::make_synthetic_scan({})
                                       : io::read_boreas_scan(options.scan, 2'000'000).points;
     }
@@ -290,10 +297,10 @@ void run(const Options& options) {
     const auto& op = options.operation;
     out << "{\"operation\":\"" << op.operation << "\",\"implementation\":\"" << op.implementation
         << "\",\"n\":" << n << ",\"key_bits\":" << op.key_bits;
-    if (op.operation == "voxel") {
+    if (uses_scan(op.operation)) {
         out << ",\"input\":\"" << (options.scan.empty() ? "synthetic" : "boreas")
             << "\",\"leaf_m\":" << op.voxel.leaf << ",\"axis_bits\":" << op.voxel.axis_bits
-            << ",\"voxels\":" << operation->result()
+            << (op.operation == "voxel" ? ",\"voxels\":" : ",\"clusters\":") << operation->result()
             << ",\"transfers\":" << (op.transfers ? "true" : "false");
     }
     out << ",\"period_ms\":" << options.period_ms << ",\"jitter_ms\":" << options.jitter_ms

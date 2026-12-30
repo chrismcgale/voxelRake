@@ -7,8 +7,10 @@
 #include <random>
 #include <stdexcept>
 
-#include "voxelrake/cpu_voxel_filter.hpp"
-#include "voxelrake/voxel_filter.hpp"
+#include "voxelrake/cpu_boxes.hpp"
+#include "voxelrake/cpu_ground.hpp"
+#include "voxelrake/cpu_object_detector.hpp"
+#include "voxelrake/object_detector.hpp"
 #ifdef HAVE_CUB_REFERENCE
 #include "cub_reference.hpp"
 #endif
@@ -90,7 +92,7 @@ public:
         } else if (operation_ == "reduce") {
             require(reduce_sum<u32>(in_.span(), scalar_.data(), reduce_workspace_, stream));
         } else {
-            require(compact<u32>(in_.span(), flags_.data(), out_.span(), scalar_.data(),
+            require(compact<u32>(in_.span(), flags_.span(), out_.span(), scalar_.data(),
                                  scan_workspace_, stream));
         }
     }
@@ -272,6 +274,119 @@ private:
     cpu::VoxelCloud cloud_;
 };
 
+// The input of each stage of the detector, from the CPU reference.
+struct StageInputs {
+    explicit StageInputs(const OperationConfig& operation, const std::vector<Point4>& points) {
+        config.voxel = operation.voxel;
+        cpu::VoxelFilter filter;
+        require(filter.run(points, config.voxel, cloud));
+        require(detector.run(points, config, stats));
+    }
+    std::vector<Point4> objects() const {
+        return {detector.object_points().begin(), detector.object_points().end()};
+    }
+    std::vector<u32> labels() const { return {detector.labels().begin(), detector.labels().end()}; }
+    DetectorConfig config{};
+    cpu::VoxelCloud cloud;
+    cpu::ObjectDetector detector;
+    DetectionStats stats;
+};
+
+// detect: the full detector. ground: fit and height selection on the voxels. clusters and boxes:
+// these stages on the points above the ground.
+class DeviceDetect final : public Operation {
+public:
+    DeviceDetect(const OperationConfig& config, const std::vector<Point4>& points)
+        : config_(config),
+          inputs_(config, points),
+          n_(static_cast<u32>(points.size())),
+          scan_(to_device(points)),
+          voxels_(to_device(inputs_.cloud.centroids)),
+          objects_(to_device(inputs_.objects())),
+          labels_(to_device(inputs_.labels())),
+          host_scan_(n_),
+          detector_({n_, n_, 10'000'000, 20'000}),
+          ground_(n_),
+          clusters_({n_, 10'000'000}),
+          boxes_({n_, 20'000}) {
+        std::copy(points.begin(), points.end(), host_scan_.data());
+    }
+    bool on_device() const override { return true; }
+    u32 result() const override { return inputs_.stats.clusters.clusters; }
+    void run(cudaStream_t stream) override {
+        const DetectorConfig& config = inputs_.config;
+        if (config_.operation == "detect") {
+            if (config_.transfers) {
+                detail::require_cuda(
+                    cudaMemcpyAsync(scan_.data(), host_scan_.data(), n_ * sizeof(Point4),
+                                    cudaMemcpyHostToDevice, stream),
+                    "upload");
+            }
+            require(detector_.run(scan_.span(), config, stream, stats_));
+        } else if (config_.operation == "ground") {
+            require(ground_.fit(voxels_.span(), config.ground, stream, stats_.ground));
+            require(ground_.select(voxels_.span(), stats_.ground, config.min_height,
+                                   config.max_height, stream));
+        } else if (config_.operation == "clusters") {
+            require(clusters_.run(objects_.span(), config.clusters, stream, stats_.clusters));
+        } else {
+            require(boxes_.run(objects_.span(), labels_.span(), inputs_.stats.clusters.clusters,
+                               config.boxes, stream));
+        }
+    }
+
+private:
+    OperationConfig config_;
+    StageInputs inputs_;
+    u32 n_;
+    DeviceBuffer<Point4> scan_, voxels_, objects_;
+    DeviceBuffer<u32> labels_;
+    PinnedBuffer<Point4> host_scan_;
+    ObjectDetector detector_;
+    GroundFinder ground_;
+    ClusterFinder clusters_;
+    BoxFinder boxes_;
+    DetectionStats stats_;
+};
+
+class CpuDetect final : public Operation {
+public:
+    CpuDetect(const OperationConfig& config, const std::vector<Point4>& points)
+        : operation_(config.operation),
+          inputs_(config, points),
+          scan_(points),
+          objects_(inputs_.objects()),
+          labels_(inputs_.labels()) {}
+    bool on_device() const override { return false; }
+    u32 result() const override { return inputs_.stats.clusters.clusters; }
+    void run(cudaStream_t) override {
+        const DetectorConfig& config = inputs_.config;
+        if (operation_ == "detect") {
+            require(detector_.run(scan_, config, stats_));
+        } else if (operation_ == "ground") {
+            require(cpu::fit_ground(inputs_.cloud.centroids, config.ground, stats_.ground));
+            cpu::select_heights(inputs_.cloud.centroids, stats_.ground, config.min_height,
+                                config.max_height, selected_);
+        } else if (operation_ == "clusters") {
+            require(finder_.run(objects_, config.clusters, clusters_));
+        } else {
+            require(cpu::fit_boxes(objects_, labels_, inputs_.stats.clusters.clusters, config.boxes,
+                                   boxes_));
+        }
+    }
+
+private:
+    std::string operation_;
+    StageInputs inputs_;
+    std::vector<Point4> scan_, objects_, selected_;
+    std::vector<u32> labels_;
+    cpu::ObjectDetector detector_;
+    cpu::ClusterFinder finder_;
+    cpu::Clusters clusters_;
+    std::vector<ObjectBox> boxes_;
+    DetectionStats stats_;
+};
+
 }  // namespace
 
 std::unique_ptr<Operation> make_operation(const OperationConfig& config,
@@ -297,6 +412,15 @@ std::unique_ptr<Operation> make_operation(const OperationConfig& config,
         }
 #endif
         return std::make_unique<DeviceVoxel<VoxelFilter>>(config, points);
+    }
+    if (op == "detect" || op == "ground" || op == "clusters" || op == "boxes") {
+        if (cub) {
+            throw std::invalid_argument("the detector has no CUB variant");
+        }
+        if (cpu) {
+            return std::make_unique<CpuDetect>(config, points);
+        }
+        return std::make_unique<DeviceDetect>(config, points);
     }
     if (config.n == 0) {
         throw std::invalid_argument("--n must be larger than 0");

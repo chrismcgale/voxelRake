@@ -8,6 +8,7 @@
 // workspace.states()[0] is the tile counter; states()[1 + tile] is the state of a tile.
 #include "kernel_util.cuh"
 #include "voxelrake/primitives.hpp"
+#include "work.cuh"
 
 namespace voxelrake::detail {
 
@@ -91,12 +92,6 @@ __global__ void scan_kernel(Input input, std::uint32_t* out, std::uint32_t n,
     }
 }
 
-inline cudaError_t clear_scan_states(const ScanWorkspace& workspace, std::uint32_t tiles,
-                                     cudaStream_t stream) {
-    return cudaMemsetAsync(workspace.states(), 0, (std::size_t{tiles} + 1) * sizeof(std::uint64_t),
-                           stream);
-}
-
 template <bool kInclusive, class Input>
 Status launch_scan(Input input, std::uint32_t* out, std::uint32_t n, const ScanWorkspace& workspace,
                    cudaStream_t stream) {
@@ -107,12 +102,10 @@ Status launch_scan(Input input, std::uint32_t* out, std::uint32_t n, const ScanW
         return Status::success();
     }
     const std::uint32_t tiles = blocks_for(n, kScanTile);
-    if (const cudaError_t error = clear_scan_states(workspace, tiles, stream);
-        error != cudaSuccess) {
-        return Status::device(error);
-    }
-    scan_kernel<kInclusive><<<tiles, kThreads, 0, stream>>>(input, out, n, workspace.states());
-    return launch_status();
+    Work work(stream);
+    work.fill_bytes(workspace.states(), 0, std::size_t{tiles} + 1);
+    work.launch(tiles, scan_kernel<kInclusive, Input>, input, out, n, workspace.states());
+    return work.status();
 }
 
 }  // namespace voxelrake::detail

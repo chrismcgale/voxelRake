@@ -180,6 +180,7 @@ TEST_CASE("the voxel filter reports capacity and argument errors") {
     CHECK(status.code == StatusCode::kCapacity);
     CHECK(status.required == needed);
     CHECK(stats.voxels == needed);
+    CHECK(few_voxels.centroids().size == 0);
 
     VoxelFilter exact({10000, static_cast<std::uint32_t>(needed)});
     CHECK(exact.run(device_points.span(), config, stream.get(), stats).ok());

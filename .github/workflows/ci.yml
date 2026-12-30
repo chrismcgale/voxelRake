@@ -33,12 +33,16 @@ jobs:
       - run: cmake --build --preset ${{ matrix.preset }}
       - run: ctest --preset ${{ matrix.preset }}
 
-  format:
+  python:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: pipx run ruff check tools
       - run: pipx run ruff format --check tools
+      - name: Test the weather harness
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install numpy
+          /tmp/venv/bin/python tools/test_weather.py
 
   # Compiles all kernels for all supported architectures. The runner has no GPU, so this job runs no
   # kernel. Run the GPU tests on a machine with a GPU: ctest --preset release
@@ -51,5 +55,11 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates cmake git ninja-build
       - uses: actions/checkout@v4
-      - run: cmake --preset all-archs -DVR_TESTS=OFF
+      - name: Build Catch2
+        run: |
+          git clone --depth 1 --branch v3.7.1 https://github.com/catchorg/Catch2.git /tmp/catch2
+          cmake -S /tmp/catch2 -B /tmp/catch2/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_STANDARD=20 -DBUILD_TESTING=OFF
+          cmake --build /tmp/catch2/build --target install
+      - run: cmake --preset all-archs
       - run: cmake --build --preset all-archs

@@ -3,6 +3,8 @@
 
     tools/measure.py scaling   native, CUB and CPU against the input size (approximately 5 min)
     tools/measure.py latency   the voxel filter in a tight loop and at 10 Hz (approximately 15 min)
+    tools/measure.py detector  the object detector and its stages, GPU and CPU (approximately 8 min)
+    tools/measure.py odometry  70 consecutive scans, GPU and CPU (approximately 2 min)
     tools/measure.py tail      one changed condition at a time, at 10 Hz (approximately 25 min)
     tools/measure.py stalls    small kernels after pauses of random length (approximately 15 min)
 
@@ -15,6 +17,7 @@ import argparse
 import json
 import os
 import random
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -45,10 +48,17 @@ def scaling_cases() -> list[dict]:
 
 
 def voxel(impl: str, *extra: str) -> list[str]:
-    scan = sorted(SCANS.glob("*.bin"))
-    if not scan:
+    return on_scan("voxel", impl, *extra)
+
+
+def on_scan(operation: str, impl: str, *extra: str) -> list[str]:
+    # Always the first scan of the list: the folder can contain other scans.
+    lines = (ROOT / "tools/boreas_scans.txt").read_text().splitlines()
+    path = next(line.split()[2] for line in lines if not line.startswith("#"))
+    scan = SCANS / Path(path).name
+    if not scan.is_file():
         sys.exit("no scans: run tools/fetch_boreas.sh first")
-    return ["--op", "voxel", "--impl", impl, "--scan", str(scan[0]), *extra]
+    return ["--op", operation, "--impl", impl, "--scan", str(scan), *extra]
 
 
 def latency_cases() -> list[dict]:
@@ -62,6 +72,19 @@ def latency_cases() -> list[dict]:
             tight = ["--warmup", "100", "--runs", "600", "--samples"]
             cases.append({"case": f"tight/{name}", "args": voxel(impl, *extra, *tight)})
             cases.append({"case": f"paced/{name}", "args": voxel(impl, *extra, *PACED)})
+    return cases
+
+
+def detector_cases() -> list[dict]:
+    """Each stage alone in a tight loop, and the full detector in both load modes."""
+    cases = []
+    for impl, runs in (("native", ["--warmup", "100", "--runs", "600"]), ("cpu", ["--runs", "40"])):
+        for op in ("voxel", "ground", "clusters", "boxes"):
+            cases.append({"case": f"{op}/{impl}", "args": on_scan(op, impl, *runs)})
+        transfers = ["--transfers"] if impl == "native" else []
+        detect = on_scan("detect", impl, *transfers)
+        cases.append({"case": f"detect/{impl}/tight", "args": [*detect, *runs, "--samples"]})
+        cases.append({"case": f"detect/{impl}/paced", "args": [*detect, *PACED]})
     return cases
 
 
@@ -92,6 +115,30 @@ def stall_cases() -> list[dict]:
     ]
 
 
+def odometry_cases() -> list[dict]:
+    """The scans of the drive in boreas_scenes.txt, one after the other without a pause."""
+    lines = (ROOT / "tools/boreas_scenes.txt").read_text().splitlines()
+    scans = [SCANS / Path(line.split()[2]).name for line in lines if not line.startswith("#")][:-2]
+    if not all(scan.is_file() for scan in scans):
+        sys.exit("no scans: see the first lines of tools/run_odometry.sh")
+    return [
+        {"case": impl, "args": ["--backend", backend, *map(str, scans)]}
+        for impl, backend in (("native", "gpu"), ("cpu", "cpu"))
+    ]
+
+
+def summary_of_scans(lines: list[str]) -> dict:
+    """The time of each scan. The first 10 scans are the warm-up, and the map is small there."""
+    samples = [1000 * json.loads(line)["ms"] for line in lines][10:]
+    return {
+        "runs": len(samples),
+        "transfers": True,
+        "wall_us": {"p50": statistics.median(samples), "max": max(samples)},
+        "wall_samples_us": samples,
+        "load": {"load_average_1min": os.getloadavg()[0]},
+    }
+
+
 def run_case(program: Path, case: dict) -> dict:
     """Runs one process. A busy case also starts one busy loop for each logical CPU."""
     loops = []
@@ -104,12 +151,16 @@ def run_case(program: Path, case: dict) -> dict:
         for loop in loops:
             loop.kill()
             loop.wait()
-    return {"case": case["case"], **json.loads(out.stdout)}
+    lines = out.stdout.splitlines()
+    result = summary_of_scans(lines) if program.name == "odometry" else json.loads(out.stdout)
+    return {"case": case["case"], **result}
 
 
 STUDIES = {
     "scaling": (scaling_cases, "bench"),
     "latency": (latency_cases, "bench"),
+    "detector": (detector_cases, "bench"),
+    "odometry": (odometry_cases, "../demo/odometry"),
     "tail": (tail_cases, "bench"),
     "stalls": (stall_cases, "stall_probe"),
 }
@@ -128,7 +179,9 @@ def main() -> None:
     order = [(repeat, case) for case in cases for repeat in range(args.repeats)]
     random.Random(1).shuffle(order)
     args.out.mkdir(parents=True, exist_ok=True)
-    path = args.out / f"{args.study}.jsonl"
+    # odometry.jsonl has the accuracy, from run_odometry.sh.
+    name = "odometry_time" if args.study == "odometry" else args.study
+    path = args.out / f"{name}.jsonl"
     with path.open("w") as file:
         for position, (repeat, case) in enumerate(order):
             result = {"position": position, "repeat": repeat, **run_case(args.bin / program, case)}

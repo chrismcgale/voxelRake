@@ -9,6 +9,7 @@
 #include "voxelrake/primitives.hpp"
 #include "voxelrake/status.hpp"
 #include "voxelrake/voxel_key.hpp"
+#include "voxelrake/voxel_stats.hpp"
 
 namespace voxelrake {
 
@@ -17,19 +18,13 @@ struct VoxelLimits {
     std::uint32_t max_voxels;
 };
 
-struct VoxelStats {
-    std::uint32_t voxels;        // occupied voxels, also when they do not fit
-    std::uint32_t non_finite;    // rejected points with NaN or infinity
-    std::uint32_t out_of_range;  // rejected points outside of the key range
-};
-
 class VoxelFilter {
 public:
     explicit VoxelFilter(const VoxelLimits& limits);
 
     // Filters `points` and waits for the result. It does not allocate.
     // kCapacity: there are more points or more voxels than the limits; `required` gives the number.
-    // If the voxels do not fit, stats is valid, but the output is not complete: do not use it.
+    // If the voxels do not fit, stats is valid and there is no output.
     Status run(DeviceSpan<const Point4> points, const VoxelConfig& config, cudaStream_t stream,
                VoxelStats& stats) noexcept;
 

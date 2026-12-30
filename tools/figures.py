@@ -37,50 +37,157 @@ def legend_above(fig: plt.Figure, handles: list, height: float = 1.0) -> None:
 
 
 def pipeline() -> None:
-    """Which stages exist now?"""
-    fig, ax = plt.subplots(figsize=(PAGE, 2.15))
-    ax.set(xlim=(-0.5, 100.5), ylim=(1, 29))
+    """Which stages does each class have?"""
+    fig, ax = plt.subplots(figsize=(PAGE, 1.75))
+    ax.set(xlim=(-0.5, 100.5), ylim=(1, 25))
     ax.axis("off")
-    width, height = 12.6, 7.6
+    width, height = 13.4, 7.6
 
-    def box(x: float, y: float, text: str, done: bool = False) -> None:
-        style = {"fc": "#e8e8e8", "ls": "-"} if done else {"fc": "white", "ls": (0, (4, 2.5))}
-        patch = FancyBboxPatch(
-            (x, y),
-            width,
-            height,
-            boxstyle="round,pad=0,rounding_size=0.7",
-            ec="black",
-            lw=0.9,
-            **style,
-        )
-        ax.add_patch(patch)
+    def box(x: float, y: float, text: str) -> None:
+        style = {"boxstyle": "round,pad=0,rounding_size=0.7", "ec": "black", "lw": 0.9}
+        ax.add_patch(FancyBboxPatch((x, y), width, height, fc="#e8e8e8", **style))
         ax.text(x + width / 2, y + height / 2, text, ha="center", va="center", linespacing=1.15)
 
     def arrow(start: tuple, end: tuple) -> None:
         props = {"arrowstyle": "-|>", "lw": 0.9, "color": "black", "shrinkA": 0, "shrinkB": 0}
         ax.annotate("", end, start, arrowprops={**props, "mutation_scale": 9})
 
-    top, middle, bottom = 20.0, 11.0, 2.0
-    axis = middle + height / 2
-    box(0, middle, "Upload\n(pinned)", done=True)
-    box(16, middle, "Deskew")
-    box(32, middle, "Voxel filter:\nsort, scan", done=True)
-    for x, text in ((53, "Covariances"), (70, "VGICP to\nvoxel map"), (87, "Pose, map\nupdate")):
-        box(x, top, text)
-    for x, text in ((53, "Ground\nremoval"), (70, "Grid, CSR\ngraph"), (87, "Clusters,\nobjects")):
-        box(x, bottom, text)
-    arrow((width, axis), (16, axis))
-    arrow((16 + width, axis), (32, axis))
-    ax.plot([32 + width, 48.5], [axis, axis], "k", lw=0.9)
-    ax.plot([48.5, 48.5], [bottom + height / 2, top + height / 2], "k", lw=0.9)
-    ax.text(49.5, axis, "centroids", va="center", style="italic")
-    for y, label in ((top, "motion"), (bottom, "objects")):
-        arrow((48.5, y + height / 2), (53, y + height / 2))
-        for x in (53 + width, 70 + width):
-            arrow((x, y + height / 2), (x + 17 - width, y + height / 2))
-        ax.text(47.5, y + height / 2, label, ha="right", va="center", style="italic")
+    top, bottom = 14.0, 2.0
+    middle = (top + bottom) / 2
+    axis, fork = middle + height / 2, 21.0
+    columns = (34.0, 51.3, 68.6, 85.9)
+    box(0, middle, "Upload\n(pinned)")
+    ax.plot([width, fork], [axis, axis], "k", lw=0.9)
+    ax.plot([fork, fork], [bottom + height / 2, top + height / 2], "k", lw=0.9)
+    motion = ("Deskew", "Voxel filter\n0.5 m", "Normals,\nVGICP", "Pose, map\nupdate")
+    objects = ("Voxel filter\n0.1 m", "Ground\nplane", "Grid, graph,\nclusters", "Object\nboxes")
+    for y, name, stages in ((top, "motion", motion), (bottom, "objects", objects)):
+        for x, text in zip(columns, stages, strict=True):
+            box(x, y, text)
+        line = y + height / 2
+        arrow((fork, line), (columns[0], line))
+        for a, b in zip(columns, columns[1:], strict=False):
+            arrow((a + width, line), (b, line))
+        ax.text(fork + 5.8, line + 0.8, name, ha="center", va="bottom", style="italic")
     save(fig, "pipeline.svg")
+
+
+def detector() -> None:
+    """How long does each stage take, and which objects does the detector find?"""
+    rows = [json.loads(line) for line in (RESULTS / "detector.jsonl").read_text().splitlines()]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(PAGE, 2.5), width_ratios=(1, 1.15))
+    stages = {
+        "voxel": "voxel filter",
+        "ground": "ground",
+        "clusters": "clusters",
+        "boxes": "boxes",
+        "detect": "all, with\ntransfers",
+    }
+    for impl, shift in (("native", 0.19), ("cpu", -0.19)):
+        medians = [
+            [
+                r["wall_us"]["p50"] / 1000
+                for r in rows
+                if r["case"] in (f"{s}/{impl}", f"{s}/{impl}/tight")
+            ]
+            for s in stages
+        ]
+        middle = np.array([np.median(m) for m in medians])
+        y = -np.arange(len(stages)) + shift
+        left.barh(y, middle, 0.36, color=COLOUR[impl], label=LABEL[impl], zorder=2)
+        for position, value in zip(y, middle, strict=True):
+            left.text(
+                value * 1.12,
+                position,
+                f"{value:.2g}" if value < 10 else f"{value:.0f}",
+                va="center",
+                size=8,
+            )
+    left.set(
+        xscale="log", xlim=(0.1, 700), xlabel="median time [ms]", yticks=-np.arange(len(stages))
+    )
+    left.set_yticklabels(stages.values())
+    left.set_title("(a) Time of each stage, tight loop")
+    left.legend(loc="upper center", bbox_to_anchor=(0.45, -0.24), ncols=2)
+
+    scores = json.loads((RESULTS / "objects.json").read_text())
+    groups = [
+        (kind, span)
+        for kind in ("Car", "Cyclist", "Pedestrian")
+        for span in ("0-20", "20-40", "40-60")
+    ]
+    x = np.array([i + 0.7 * (i // 3) for i in range(len(groups))])
+    base = np.zeros(len(groups))
+    parts = (("found", "#56B4E9"), ("merged", "#E69F00"), ("split", "#CC79A7"))
+    for part, colour in parts:
+        share = np.array([100 * scores[f"{k} {s} m"][part] for k, s in groups])
+        right.bar(x, share, 0.8, bottom=base, color=colour, label=part, zorder=2)
+        base += share
+    for i, (kind, span) in enumerate(groups):
+        right.text(x[i], 102, scores[f"{kind} {span} m"]["objects"], ha="center", size=8)
+    right.set(xticks=x, ylim=(0, 112), ylabel="labelled objects [%]", xlabel="distance [m]")
+    right.set_xticklabels([span.replace("-", "\u2013") for _, span in groups], size=7)
+    for i, kind in enumerate(("cars", "cyclists", "pedestrians")):
+        right.text(x[3 * i + 1], 111, kind, ha="center", style="italic", size=9)
+    right.set_title("(b) Clusters against labels, 86 scans", pad=9)
+    right.legend(loc="upper center", bbox_to_anchor=(0.5, -0.24), ncols=3)
+    fig.tight_layout()
+    save(fig, "detector.svg")
+
+
+def odometry() -> None:
+    """How far does the pose drift, and does another library give the same motion?"""
+    rows = {row["file"]: row for row in load("odometry")}
+    fig, (left, right) = plt.subplots(1, 2, figsize=(PAGE, 2.3))
+    for name, colour, label in (
+        ("no_deskew", "#D55E00", "without deskew"),
+        ("gpu", COLOUR["native"], "with deskew"),
+    ):
+        row = rows[f"{name}.jsonl"]
+        left.plot(row["along_m"], row["error_m"], color=colour)
+        end = (row["along_m"][-1], row["error_m"][-1])
+        style = {"textcoords": "offset points", "ha": "right", "color": colour}
+        left.annotate(label, end, xytext=(-12, 5), **style)
+    left.set(xlim=(0, None), ylim=(0, 3.3), xlabel="distance [m]", ylabel="position error [m]")
+    left.set_title("(a) Odometry of 70 scans")
+
+    pairs = json.loads((RESULTS / "small_gicp.json").read_text())
+    for name, colour, label in (
+        ("this library to reference", COLOUR["native"], "this library to reference"),
+        ("small_gicp to reference", GREY, "small_gicp to reference"),
+        ("this library to small_gicp", "black", "between the libraries"),
+    ):
+        values = 1000 * np.sort(pairs[name]["shift_m"])
+        share = 100 * np.arange(1, len(values) + 1) / len(values)
+        right.step(values, share, where="post", color=colour, label=label)
+    right.set(xlim=(0, 80), ylim=(0, 100), xlabel="difference [mm]", ylabel="pairs of scans [%]")
+    right.set_title("(b) Registration of 69 pairs, without deskew")
+    right.legend(loc="lower right", bbox_to_anchor=(1.02, 0.0), fontsize=8)
+    fig.tight_layout()
+    save(fig, "odometry.svg")
+
+
+def weather() -> None:
+    """Does rain or snow change the drift and the ground on the same road?"""
+    drives = json.loads((RESULTS / "weather.json").read_text())["drives"]
+    colours = {"sun": "#E69F00", "snow": "#0072B2", "rain": "black"}
+    fig, (left, right) = plt.subplots(1, 2, figsize=(PAGE, 2.4))
+    for k, drive in enumerate(drives):
+        name, motion = drive["condition"], drive["odometry"]
+        colour = colours[name]
+        left.plot(np.array(motion["along_m"]) / 1000, motion["error_m"], color=colour, label=name)
+        shares = [np.nan if s is None else 100 * s for s in drive["wrong_height_by_100_m"]]
+        x = (np.arange(len(shares)) + 0.5) / 10 + (k - 1) * 0.027
+        right.bar(x, shares, 0.027, color=colour, label=name, zorder=2)
+    left.set(xlim=(0, None), ylim=(0, None), xlabel="distance [km]", ylabel="position error [m]")
+    left.set_title("(a) Odometry, 2,000 scans each")
+    right.set(xlim=(0, 1.9), ylim=(0, 100), xlabel="place on the road [km]")
+    right.set_ylabel("wrong ground height [%]")
+    right.set_title("(b) Ground plane at the same places")
+    left.legend()
+    right.legend(loc="upper left")
+    fig.tight_layout()
+    save(fig, "weather.svg")
 
 
 def scaling() -> None:
@@ -295,11 +402,29 @@ def main() -> None:
     parser.add_argument("--scan", type=Path)
     parser.add_argument("--demo", type=Path, default=ROOT / "build/release/demo/demo")
     parser.add_argument(
-        "--only", choices=("pipeline", "scaling", "latency", "stalls", "leaf_sizes")
+        "--only",
+        choices=(
+            "pipeline",
+            "detector",
+            "odometry",
+            "weather",
+            "scaling",
+            "latency",
+            "stalls",
+            "leaf_sizes",
+        ),
     )
     args = parser.parse_args()
     plot_style.apply()
-    figures = {"pipeline": pipeline, "scaling": scaling, "latency": latency, "stalls": stalls}
+    figures = {
+        "pipeline": pipeline,
+        "detector": detector,
+        "odometry": odometry,
+        "weather": weather,
+        "scaling": scaling,
+        "latency": latency,
+        "stalls": stalls,
+    }
     for name, draw in figures.items():
         if args.only in (None, name):
             draw()

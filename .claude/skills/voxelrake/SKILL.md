@@ -1,6 +1,6 @@
 ---
 name: voxelrake
-description: Build, test, measure and change this CUDA/C++20 LiDAR library. Use it for work on the voxel filter, the scan, reduction, compaction and sort kernels, the benchmark, the figures, or the 10 Hz latency.
+description: Build, test, measure and change this CUDA/C++20 LiDAR library. Use it for work on the voxel filter, the ground, the clusters, the boxes, the registration, the odometry, the kernels, the benchmark, the figures, or the 10 Hz latency.
 ---
 
 # voxelrake runbook
@@ -12,13 +12,19 @@ cmake --preset release && cmake --build --preset release -j4
 ctest --preset release                       # host and GPU tests
 ctest --preset release -L host               # host tests only
 build/release/demo/demo                      # synthetic scan
-scans=$(tools/fetch_boreas.sh)               # 20 real scans, 99 MB, outside of the repo
+scans=$(tools/fetch_boreas.sh)               # 20 real scans, 103 MB, outside of the repo
 build/release/demo/demo --scan "$(ls "$scans"/*.bin | head -1)" --out /tmp/scan
-python3 tools/measure.py scaling             # also: latency, tail, stalls
+python3 tools/measure.py scaling             # also: latency, tail, stalls, detector, odometry
+tools/run_odometry.sh lidar_poses.csv        # accuracy of the odometry, docs/results/odometry.jsonl
+python3 tools/map_scene.py                   # animation of the map, 4 minutes
 python3 tools/figures.py --scan <file.bin>
 python3 tools/animate.py <file.bin>
-tools/fetch_boreas.sh "" tools/boreas_scenes.txt    # 72 scans, 385 MB
+tools/fetch_boreas.sh "" tools/boreas_scenes.txt    # 72 scans, 384 MB
 python3 tools/scenes.py drive                # also: seasons
+build/release/demo/detect <file.bin> ...     # objects, one JSON line for each scan
+tools/score_objects.py                       # read its first lines: score against the labels
+tools/objects.py <file.bin>                  # animation of the objects, 3 minutes
+tools/weather.py run drives.txt out/         # complete drives without labels, then: report out/
 ```
 
 Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile only, no GPU).
@@ -34,6 +40,8 @@ Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile
 - **Benchmark numbers change between processes at 10 Hz**: use `--jitter-ms 20`. See Gotchas.
 - **`--preset release` fails at configure**: `native` needs a GPU. Use `all-archs`.
 
+- **`TMPDIR` is full during a build**: `nvcc` writes large files to it. Set it to a directory on the disk.
+
 ## Architecture
 
 - `include/voxelrake/voxel_key.hpp`: frame, range, key layout, fixed-point sums. Host and device
@@ -42,6 +50,13 @@ Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile
   compaction use it.
 - `src/cuda/radix_sort.cu`: one digit count, then one look-back pass for each 8-bit digit.
 - `src/cuda/voxel_filter.cu`: keys, sort, voxel numbers, integer sums, centroids.
+- `src/common/*_math.hpp`: float arithmetic of the ground, the clusters, the boxes and the
+  registration. Host and device compile the same functions, without fused multiply-add.
+- `src/cuda/neighbour_grid.cu`, `grid_lookup.cuh`: sorted grid and hash table for radius searches.
+- `ground.cu`, `clusters.cu`, `boxes.cu`, `object_detector.cpp`: the stages of the detector.
+- `registration.cu`, `odometry.cu`: normals, map of Gaussian voxels, Gauss-Newton sums, deskew. The
+  host solves the 6 x 6 system and holds the motion model, so both backends use the same code there.
+- `src/cuda/work.cuh`: all launches, fills and copies. It returns the error of its own calls.
 - `src/cub/`: the same operations through CUB. Only the tests and the benchmark use it.
 - `src/cpu/`, `include/voxelrake/cpu_*.hpp`: the CPU reference.
 - `io/`: Boreas reader and synthetic scan. `demo/`, `bench/`, `tools/`: programs and scripts.
@@ -63,12 +78,31 @@ and this skill directory.
   frame clock with an exact 100 ms period keeps one phase to this grid, so it always hits the stalls
   or never does.
 - A percentile of 100 samples at p99 is almost the maximum. Use many frames.
+- Do not launch with `<<<...>>>` and `cudaGetLastError`. The error can be an old one of the user, and
+  the read clears it. Use `detail::Work`.
+- `sin`, `cos` and `acos` have different bits on the host and on the device. Use only + - * / sqrt in
+  shared arithmetic, or calculate on the host and upload.
 - CI compiles the kernels but does not run them. Run the GPU tests locally before each commit.
 
 ## Changelog and decisions
 
 Newest first.
 
+- Weather benchmark: 2,000 scans each in sun, snow and rain on the same road. The odometry lost no scan. The
+  ground plane fails at the same places in all three drives. Compare places, not scans: 147 of the 365
+  bad rain scans were one stop of the car. `tools/weather_places.py` does this.
+- Added the registration (VGICP) and the odometry. The settings are the first guess and were not tuned on the
+  70 scans. A change of the leaf sizes there changes the error only a little.
+- The first scan has no known motion and was distorted in the map: this gave an error of 0.13 m in a
+  synthetic test. Now the second scan starts a new map after its deskew.
+- Known limit: the odometry fails if the first two scans are 4.3 m apart, and it does not recover from a loss.
+- An independent review found 10 points. Corrected: old CUDA errors of the user, partial output after
+  `kCapacity`, overlapping buffers, use with `add_subdirectory`, GPU tests in the CI build, claims in the README.
+- Added the detector: ground plane, clusters, boxes. The settings come from 14 labelled scans, and
+  the score comes from 86 other scans. Do not select settings on the 86 scans.
+- Decision: one ground plane. It is weak beyond 40 m, and zones are a later step.
+- Decision: the ground score subtracts the points below the plane, because a hedge or a roof can have
+  more points than the road.
 - Added `tools/scenes.py` (drive and snowfall animations). It shares the renderer with `animate.py`.
   In the Boreas sensor frame, the direction of travel is 0.80 rad. Next steps to look at: ego-motion
   compensation (the library has no deskew), and a filter for isolated returns (snow).

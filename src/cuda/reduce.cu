@@ -2,8 +2,8 @@
 // again on the partial results until one value is left. The tree has a fixed shape for a given n.
 #include <limits>
 
-#include "kernel_util.cuh"
 #include "voxelrake/primitives.hpp"
+#include "work.cuh"
 
 namespace voxelrake {
 namespace detail {
@@ -75,12 +75,13 @@ Status reduce(DeviceSpan<const T> in, T* result, const ReduceWorkspace& workspac
     const T* level_in = in.data;
     auto* level_out = reinterpret_cast<T*>(workspace.partials());
     std::uint32_t n = in.size;
+    Work work(stream);
     for (;;) {
         const std::uint32_t blocks = std::max(blocks_for(n, kReduceTile), 1U);
         T* const out = blocks == 1 ? result : level_out;
-        reduce_kernel<Op><<<blocks, kThreads, 0, stream>>>(level_in, n, out);
+        work.launch(blocks, reduce_kernel<Op>, level_in, n, out);
         if (blocks == 1) {
-            return launch_status();
+            return work.status();
         }
         level_in = level_out;
         level_out += blocks;

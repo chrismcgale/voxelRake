@@ -84,35 +84,35 @@ Status inclusive_scan(DeviceSpan<const std::uint32_t> in, DeviceSpan<std::uint32
 }
 
 template <class T>
-Status compact(DeviceSpan<const T> in, const std::uint8_t* flags, DeviceSpan<T> out,
+Status compact(DeviceSpan<const T> in, DeviceSpan<const std::uint8_t> flags, DeviceSpan<T> out,
                std::uint32_t* device_count, const ScanWorkspace& workspace,
                cudaStream_t stream) noexcept {
     const std::uint32_t n = in.size;
     if (n > workspace.max_elements() || out.size < n) {
         return Status::capacity(n);
     }
-    if (device_count == nullptr ||
-        (n != 0 && (in.data == nullptr || flags == nullptr || out.data == nullptr))) {
+    if (device_count == nullptr || flags.size != n ||
+        (n != 0 && (in.data == nullptr || flags.data == nullptr || out.data == nullptr)) ||
+        detail::overlap(in.data, n, out.data, n)) {
         return Status::invalid_argument();
     }
+    detail::Work work(stream);
     if (n == 0) {
-        const cudaError_t error = cudaMemsetAsync(device_count, 0, sizeof(*device_count), stream);
-        return error == cudaSuccess ? Status::success() : Status::device(error);
+        work.fill_bytes(device_count, 0, 1);
+        return work.status();
     }
     const std::uint32_t tiles = detail::blocks_for(n, detail::kScanTile);
-    if (const cudaError_t error = detail::clear_scan_states(workspace, tiles, stream);
-        error != cudaSuccess) {
-        return Status::device(error);
-    }
-    detail::compact_kernel<<<tiles, detail::kThreads, 0, stream>>>(
-        in.data, flags, out.data, device_count, n, workspace.states());
-    return detail::launch_status();
+    work.fill_bytes(workspace.states(), 0, std::size_t{tiles} + 1);
+    work.launch(tiles, detail::compact_kernel<T>, in.data, flags.data, out.data, device_count, n,
+                workspace.states());
+    return work.status();
 }
 
-template Status compact(DeviceSpan<const std::uint32_t>, const std::uint8_t*,
+template Status compact(DeviceSpan<const std::uint32_t>, DeviceSpan<const std::uint8_t>,
                         DeviceSpan<std::uint32_t>, std::uint32_t*, const ScanWorkspace&,
                         cudaStream_t) noexcept;
-template Status compact(DeviceSpan<const Point4>, const std::uint8_t*, DeviceSpan<Point4>,
-                        std::uint32_t*, const ScanWorkspace&, cudaStream_t) noexcept;
+template Status compact(DeviceSpan<const Point4>, DeviceSpan<const std::uint8_t>,
+                        DeviceSpan<Point4>, std::uint32_t*, const ScanWorkspace&,
+                        cudaStream_t) noexcept;
 
 }  // namespace voxelrake

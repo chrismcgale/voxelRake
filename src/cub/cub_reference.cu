@@ -181,7 +181,7 @@ Status VoxelFilter::run(DeviceSpan<const Point4> points, const VoxelConfig& conf
     }
     status =
         finish_voxels(device_stats_.data(), host_stats_.data(), limits_.max_voxels, stream, stats);
-    voxels_ = std::min(stats.voxels, limits_.max_voxels);
+    voxels_ = status.ok() ? stats.voxels : 0;
     return status;
 }
 
