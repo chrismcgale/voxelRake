@@ -1,6 +1,6 @@
 # voxelrake
 
-A CUDA and C++20 library that finds the objects in each LiDAR scan and the motion of the sensor between scans. A scan of
+A CUDA and C++20 library that finds the objects in each LiDAR scan, follows the motion of the sensor, and builds a map. A scan of
 approximately 220,000 points becomes a list of object boxes in 1.4 ms on a laptop GPU. All kernels are in this repository, from the
 prefix scan to the registration. A CPU reference gives the same bits for each stage.
 
@@ -17,6 +17,14 @@ than 7 m by 3 m have a colour, because walls and hedges are also clusters. The d
 *The odometry follows 70 consecutive Boreas scans (sequence boreas-2021-09-02-11-42) for 94 m, without GNSS or an inertial sensor.
 New cubes are yellow. A script makes the cubes of 0.5 m from the filtered points and the poses. It shows a cube after two scans
 have a point in it. The map in the library holds one Gaussian distribution for each voxel of 1 m.*
+
+### One map from sun, snow and rain
+
+![A street with an orange, a blue and a pink path on it. Trees, poles, a bridge over the road and high buildings are dark blue](docs/images/map_view.webp)
+
+*Three Boreas drives on the same road, in sun (orange), snow (blue) and rain (pink). The mapper gets no start position. It finds that
+the drives share places and puts them into one map. The black lines are the loops. A point appears if at least four keyframes saw
+it, and the colour shows its height above the path. The picture is a view of the HTML file that `tools/view_map.py` makes.*
 
 ### From points to voxels
 
@@ -78,6 +86,25 @@ All four stages have these properties:
 
 The odometry has the same three properties as the detector. I compared the CPU and the GPU on the 70 scans, and each pose is identical.
 
+## What the mapper does
+
+1. **Keyframes.** After each 5 m, the filtered scan becomes a keyframe.
+2. **Place search.** A polar grid with the largest height in each cell describes the keyframe. The mapper compares it with earlier
+   keyframes, for all directions of the sensor. It uses no position for this search.
+3. **Registration.** Voxelized GICP aligns the keyframe with a local map around each candidate. A large error rejects the candidate.
+4. **Agreement.** A loop needs a second loop from another keyframe that agrees with it within 1 m and 2 degrees.
+5. **Pose graph.** A sparse solver moves all keyframes. A loop that does not fit the others loses its weight.
+
+The mapper runs on the CPU, and its registration runs on the GPU. A new drive starts at an unknown position. The first loops
+connect it to the map.
+
+```bash
+build/release/demo/slam --out out sun/*.bin --drive snow/*.bin --drive rain/*.bin
+python3 tools/view_map.py out map.html    # one file that opens in a browser, without a server or a network
+```
+
+`slam` also writes `map.ply`, the pose of each scan before and after the loops, and each loop that it checked.
+
 ## The voxel filter
 
 - One centroid and one point count for each occupied voxel, in ascending key order.
@@ -115,6 +142,15 @@ tools/fetch_boreas.sh
 build/release/demo/demo --scan <file.bin> --leaf 0.2 --out /tmp/scan   # writes two PLY files
 build/release/demo/detect <file.bin> ...                               # one JSON line for each scan
 build/release/demo/odometry <file.bin> <file.bin> ...                  # consecutive scans, one pose for each
+```
+
+### ROS 2
+
+The package [`ros/voxelrake_ros`](ros/README.md) has a node for the odometry, the objects and the map. A computer without ROS can build and
+test it in a container:
+
+```bash
+ros/container.sh build
 ```
 
 ### Python
@@ -253,7 +289,7 @@ GNSS and inertial solution of the dataset.*
   has equal walls and few objects, so two positions look almost the same.
 - **A new map breaks the path.** After three lost scans, the odometry starts a new map at its prediction. The result then has
   `restarted = true`, and the motion during the loss is not known.
-- **There is no loop closure**, so the error grows with the distance.
+- **The odometry has no loop closure**, so its error grows with the distance. See the mapper below.
 
 ### Sun, snow and rain
 
@@ -283,6 +319,32 @@ boreas-2021-04-29-15-55 (rain). (b) shows the share for each 100 m of the road.*
   cannot say how many of the other clusters are snow, spray or real objects.
 - **Limits.** The rain is light: drops on the camera and a wet road. The table gives each 10 m of the road the same weight, because a car that waits for
   30 s sees one place 300 times.
+
+### Loops between drives
+
+![Walls, trees and cars from above in three colours. Before the loops, the blue objects are 4 m from the green and orange ones. After, all three are at the same place](docs/images/loops.png)
+
+*One street from three drives, 1.6 km after the start. Before: the odometry of each drive, with its first scan on the reference pose.
+After: the map of the mapper, which gets no reference pose. The blue points over the road are falling snow.*
+
+I compared the map with the GNSS and inertial reference of Boreas. The table shows how far apart the map puts two drives at the same place.
+
+| Drives, 2,000 scans each | Loops used | Wrong loops | Before, median [m] | max | After, median [m] | max |
+|---|---:|---:|---:|---:|---:|---:|
+| Sun and snow | 116 | 0 | 2.44 | 11.11 | 0.12 | 0.37 |
+| Sun and rain | 475 | 0 | 1.69 | 5.56 | 0.04 | 0.23 |
+| Snow and rain | 292 | 0 | 2.65 | 6.25 | 0.08 | 0.22 |
+
+- **The limits come from sun and snow only.** The rain drive had no part in them. A loop is wrong if its error is more than 1 m or 3 degrees.
+- **The margin is small.** The mapper accepts an error value of up to 0.24. In sun and snow, the smallest value of a wrong place was 0.25.
+  Of the 2,719 candidates in a run with all three drives, 1,472 were more than 20 m from the correct place, and it accepted none.
+- **Many loops stay unfound.** In sun and snow, 91 of 324 keyframes near an earlier place got a loop.
+- **The error against the reference stays.** At the end of 1.8 km it is still 18 to 19 m, and 13 to 14 m of this is
+  vertical. The drives have a similar drift, and a loop between them cannot show it.
+- **No real drive here returns to its own path.** That test is only synthetic: 1.4 laps of a small town, where the largest error
+  decreases from 7.8 to 1.2 m.
+- **Different towns can look the same.** Four synthetic towns with the same roads stay separate, but only because of the limit for the
+  place search. Without this limit, the registration accepts some of these pairs.
 
 ### Native kernels against CUB
 
@@ -378,7 +440,7 @@ Mature projects do more than this library does now:
 - [sycl_points](https://github.com/fateshelled/sycl_points): filters and registration in SYCL.
 - [cuPCL](https://github.com/NVIDIA-AI-IOT/cuPCL) and [Open3D](https://github.com/isl-org/Open3D): wider toolkits with GPU parts.
 
-I did not measure the others. This library has a smaller goal: readable kernels without ROS, exact repeatability, and
+I did not measure the others. This library has a smaller goal: readable kernels, exact repeatability, and
 latency percentiles at the sensor rate.
 
 ## Credits
@@ -391,6 +453,8 @@ latency percentiles at the sensor rate.
 - Boxes: X. Zhang et al., Efficient L-Shape Fitting for Vehicle Detection Using Laser Scanners, IV 2017. I count points near the border, a simpler form of their closeness score.
 - Registration: A. Segal et al., Generalized-ICP, RSS 2009, and K. Koide et al., Voxelized GICP for Fast and Accurate 3D Point Cloud
   Registration, ICRA 2021. The weights use the kernel of S. Geman and D. McClure, 1987.
+- Loops: G. Kim and A. Kim, Scan Context, IROS 2018 (place search); J. Mangelson et al., Pairwise Consistent Measurement Set Maximization, ICRA 2018 (agreement); P. Agarwal et al., Dynamic Covariance Scaling, ICRA 2013, and H. Yang et al., Graduated Non-Convexity, RA-L 2020 (weights in the pose graph).
+- Shade of the viewer: C. Boucheny, eye-dome lighting, 2009.
 - Block-level scans and reductions: D. Kirk, W. Hwu and I. El Hajj, *Programming Massively Parallel Processors*.
 - Data: K. Burnett et al., [Boreas: A Multi-Season Autonomous Driving Dataset](https://arxiv.org/abs/2203.10168), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The poses in the odometry figure and all scans come from this dataset. The animations and the figure of the leaf sizes show changed versions of the scans: cut to a part of the scene, filtered to voxels, coloured by height and drawn from a new view.
 

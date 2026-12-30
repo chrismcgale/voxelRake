@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>voxelrake map</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; color: #222; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #panel { position: fixed; left: 12px; top: 12px; padding: 10px 12px; background: #ffffffe6; border: 1px solid #ccc; border-radius: 6px; }
+  #panel label { display: block; margin-top: 4px; }
+  #panel p { margin: 6px 0 0; color: #555; }
+  .key { display: inline-block; width: 18px; height: 4px; margin-right: 6px; vertical-align: middle; }
+</style>
+<canvas id="view"></canvas>
+<div id="panel">
+  <div id="info"></div>
+  <label><input type="checkbox" id="paths" checked> Paths</label>
+  <label><input type="checkbox" id="loops" checked> Loops</label>
+  <label>Point size <input type="range" id="size" min="0.5" max="4" step="0.1" value="1.4"></label>
+  <label>Shade <input type="range" id="shade" min="0" max="3" step="0.1" value="1"></label>
+  <div id="legend"></div>
+  <p>Drag: turn. Shift and drag, or two fingers: move. Wheel: zoom. R: reset.</p>
+</div>
+<script>
+"use strict";
+const data = /*DATA*/null;
+const $ = (id) => document.getElementById(id);
+const canvas = $("view");
+const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
+const DRIVE_COLOURS = [[0.84, 0.37, 0.0], [0.0, 0.45, 0.7], [0.8, 0.47, 0.65], [0.0, 0.62, 0.45]];
+
+function program(vertex, fragment) {
+  const p = gl.createProgram();
+  for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, "#version 300 es\nprecision highp float;\n" + text);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return (name) => (name === undefined ? p : gl.getUniformLocation(p, name));
+}
+
+function start() {
+  const points = program(
+    `layout(location=0) in vec3 cell; layout(location=1) in float h;
+     uniform mat4 matrix; uniform vec3 low; uniform float unit, size, scale; 
+     out vec3 colour; out float depth;
+     void main() {
+       vec3 p = low + cell * unit;
+       gl_Position = matrix * vec4(p, 1.0);
+       depth = gl_Position.w;
+       gl_PointSize = clamp(size * scale / gl_Position.w, 1.0, 40.0);
+       vec3 a = vec3(0.86, 0.89, 0.92), b = vec3(0.30, 0.63, 0.75), c = vec3(0.08, 0.20, 0.42);
+       colour = h < 0.35 ? mix(a, b, max(0.0, h - 0.05) / 0.3) : mix(b, c, (h - 0.35) / 0.65);
+     }`,
+    `in vec3 colour; in float depth;
+     layout(location=0) out vec4 out_colour; layout(location=1) out float out_depth;
+     void main() { out_colour = vec4(colour, 1.0); out_depth = log2(max(depth, 0.001)); }`);
+  const lines = program(
+    `layout(location=0) in vec3 p; uniform mat4 matrix;
+     void main() { gl_Position = matrix * vec4(p, 1.0); }`,
+    `uniform vec3 colour; layout(location=0) out vec4 o; void main() { o = vec4(colour, 1.0); }`);
+  // Eye-dome lighting (Boucheny 2009): a pixel becomes dark if its neighbours are nearer.
+  const shade = program(
+    `void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0, 1); }`,
+    `uniform sampler2D colours, depths; uniform float strength; uniform int reach;
+     out vec4 o;
+     void main() {
+       ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(depths, 0) - 1;
+       float here = texelFetch(depths, at, 0).r;
+       if (here > 99.0) { o = vec4(1.0); return; }
+       float sum = 0.0;
+       for (int i = 0; i < 8; ++i) {
+         float angle = float(i) * 0.7853982;
+         ivec2 step = ivec2(round(vec2(cos(angle), sin(angle)) * float(reach)));
+         sum += max(0.0, here - texelFetch(depths, clamp(at + step, ivec2(0), last), 0).r);
+       }
+       o = vec4(texelFetch(colours, at, 0).rgb * exp(-sum * 12.0 * strength), 1.0);
+     }`);
+
+  const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  const cloud = gl.createVertexArray();
+  gl.bindVertexArray(cloud);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, bytes(data.points), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, false, 6, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, bytes(data.heights), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 1, gl.UNSIGNED_BYTE, true, 1, 0);
+
+  // WebGL has only thin lines, so each path is a flat band.
+  function band(path, width) {
+    const out = [];
+    for (let i = 0; i < path.length; ++i) {
+      const a = path[Math.max(i - 1, 0)], b = path[Math.min(i + 1, path.length - 1)];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const x = -(b[1] - a[1]) / l * width / 2, y = (b[0] - a[0]) / l * width / 2;
+      const [px, py, pz] = path[i];
+      out.push(px + x, py + y, pz - 1.2, px - x, py - y, pz - 1.2);
+    }
+    return out;
+  }
+  function shape(values) {
+    const array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(values), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    return { array, count: values.length / 3 };
+  }
+  const paths = data.paths.map((p) => shape(band(p, 0.8)));
+  const loops = shape(data.loops.flat(2));
+
+  const target = { frame: gl.createFramebuffer(), textures: [], depth: gl.createRenderbuffer() };
+  function resize() {
+    const ratio = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+    const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    if (canvas.width === w && canvas.height === h && target.textures.length) return;
+    canvas.width = w;
+    canvas.height = h;
+    target.textures.forEach((t) => gl.deleteTexture(t));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
+    target.textures = [gl.RGBA8, gl.R32F].map((format, i) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+      return t;
+    });
+    gl.bindRenderbuffer(gl.RENDERBUFFER, target.depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, target.depth);
+  }
+
+  // The camera turns around `middle`. #yaw,pitch,distance,x,y,z in the address sets the first view.
+  const all = data.paths.flat();
+  const range = [0, 1].map((k) => [Math.min(...all.map((p) => p[k])), Math.max(...all.map((p) => p[k]))]);
+  const home = {
+    yaw: -0.6, pitch: 0.8,
+    distance: 1.3 * Math.max(range[0][1] - range[0][0], range[1][1] - range[1][0], 60),
+    middle: [(range[0][0] + range[0][1]) / 2, (range[1][0] + range[1][1]) / 2, all[0][2]],
+  };
+  const asked = location.hash.slice(1).split(",").map(Number);
+  if (asked.length === 6 && asked.every(Number.isFinite)) {
+    [home.yaw, home.pitch, home.distance] = asked;
+    home.middle = asked.slice(3);
+  }
+  let camera = structuredClone(home);
+
+  function matrix() {
+    const { yaw, pitch, distance, middle } = camera;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const right = [cy, sy, 0], up = [-sy * sp, cy * sp, cp], back = [sy * cp, -cy * cp, sp];
+    const eye = middle.map((m, i) => m + distance * back[i]);
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const f = 1 / Math.tan(0.4), near = distance / 200, far = distance * 20 + 1000;
+    const a = canvas.width / canvas.height, c = (far + near) / (near - far), d = 2 * far * near / (near - far);
+    const tx = -dot(right, eye), ty = -dot(up, eye), tz = -dot(back, eye);
+    const out = [];
+    for (let i = 0; i < 3; ++i) out.push(f / a * right[i], f * up[i], c * back[i], -back[i]);
+    out.push(f / a * tx, f * ty, c * tz + d, -tz);
+    return { values: new Float32Array(out), right, up, scale: f * canvas.height / 2 };
+  }
+
+  function draw() {
+    waiting = false;
+    resize();
+    const m = matrix();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearBufferfv(gl.COLOR, 0, [1, 1, 1, 1]);
+    gl.clearBufferfv(gl.COLOR, 1, [100, 0, 0, 0]);
+    gl.clearBufferfv(gl.DEPTH, 0, [1]);
+    gl.useProgram(points());
+    gl.uniformMatrix4fv(points("matrix"), false, m.values);
+    gl.uniform3fv(points("low"), data.low);
+    gl.uniform1f(points("unit"), data.step);
+    gl.uniform1f(points("size"), 0.25 * Number($("size").value));
+    gl.uniform1f(points("scale"), m.scale);
+    gl.bindVertexArray(cloud);
+    gl.drawArrays(gl.POINTS, 0, data.count);
+
+    // The lines have no depth value for the shade, so they come after it, on top of the points.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(shade());
+    target.textures.forEach((t, i) => {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+    });
+    gl.uniform1i(shade("colours"), 0);
+    gl.uniform1i(shade("depths"), 1);
+    gl.uniform1f(shade("strength"), Number($("shade").value));
+    gl.uniform1i(shade("reach"), Math.max(1, Math.round(window.devicePixelRatio || 1)));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 3);
+    gl.useProgram(lines());
+    gl.uniformMatrix4fv(lines("matrix"), false, m.values);
+    if ($("paths").checked) {
+      paths.forEach((p, i) => {
+        gl.uniform3fv(lines("colour"), DRIVE_COLOURS[i % DRIVE_COLOURS.length]);
+        gl.bindVertexArray(p.array);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, p.count);
+      });
+    }
+    if ($("loops").checked) {
+      gl.uniform3f(lines("colour"), 0.1, 0.1, 0.1);
+      gl.bindVertexArray(loops.array);
+      gl.drawArrays(gl.LINES, 0, loops.count);
+    }
+  }
+  let waiting = false;
+  const redraw = () => { if (!waiting) { waiting = true; requestAnimationFrame(draw); } };
+
+  function move(dx, dy) {
+    const m = matrix(), k = camera.distance / m.scale * (window.devicePixelRatio || 1);
+    camera.middle = camera.middle.map((v, i) => v - k * dx * m.right[i] + k * dy * m.up[i]);
+  }
+  function zoom(factor) { camera.distance = Math.min(20000, Math.max(3, camera.distance * factor)); }
+  const fingers = new Map();
+  const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  });
+  for (const name of ["pointerup", "pointercancel"]) canvas.addEventListener(name, (e) => fingers.delete(e.pointerId));
+  canvas.addEventListener("pointermove", (e) => {
+    const before = fingers.get(e.pointerId);
+    if (!before) return;
+    const dx = e.clientX - before[0], dy = e.clientY - before[1];
+    const old = fingers.size === 2 ? spread() : 0;
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 2) {
+      move(dx / 2, dy / 2);
+      zoom(old / Math.max(1, spread()));
+    } else if (e.shiftKey || e.buttons & 2) {
+      move(dx, dy);
+    } else {
+      camera.yaw -= dx * 0.005;
+      camera.pitch = Math.min(1.57, Math.max(0.02, camera.pitch + dy * 0.005));
+    }
+    redraw();
+  });
+  canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); redraw(); }, { passive: false });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("keydown", (e) => { if (e.key === "r" || e.key === "R") { camera = structuredClone(home); redraw(); } });
+  window.addEventListener("resize", redraw);
+  for (const id of ["paths", "loops", "size", "shade"]) $(id).addEventListener("input", redraw);
+
+  const number = (n) => n.toLocaleString("en-CA");
+  $("info").textContent = `${number(data.count)} of ${number(data.total)} points, ${number(data.loops.length)} loops`;
+  $("legend").innerHTML = data.paths.map((_, i) => {
+    const c = DRIVE_COLOURS[i % DRIVE_COLOURS.length].map((v) => Math.round(255 * v));
+    return `<div><span class="key" style="background:rgb(${c})"></span>Drive ${i + 1}</div>`;
+  }).join("");
+  if (location.search === "?picture") $("panel").style.display = "none";
+  draw();
+}
+
+if (data === null) $("info").textContent = "This file has no map. Make one with tools/view_map.py.";
+else if (!gl) $("info").textContent = "This browser has no WebGL 2.";
+else if (!gl.getExtension("EXT_color_buffer_float")) $("info").textContent = "The graphics driver has no float targets.";
+else start();
+</script>
+</html>

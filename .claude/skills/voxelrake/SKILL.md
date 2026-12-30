@@ -24,6 +24,9 @@ python3 tools/scenes.py drive                # also: seasons
 build/release/demo/detect <file.bin> ...     # objects, one JSON line for each scan
 tools/score_objects.py                       # read its first lines: score against the labels
 tools/objects.py <file.bin>                  # animation of the objects, 3 minutes
+build/release/demo/slam --out out/ a/*.bin --drive b/*.bin    # map with loops
+tools/view_map.py out/ map.html              # viewer; map.html?picture#yaw,pitch,distance,x,y,z
+tools/score_loops.py out/ poses_a.csv poses_b.csv    # loops and drift against the reference
 tools/weather.py run drives.txt out/         # complete drives without labels, then: report out/
 ```
 
@@ -56,6 +59,8 @@ Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile
 - `ground.cu`, `clusters.cu`, `boxes.cu`, `object_detector.cpp`: the stages of the detector.
 - `registration.cu`, `odometry.cu`: normals, map of Gaussian voxels, Gauss-Newton sums, deskew. The
   host solves the 6 x 6 system and holds the motion model, so both backends use the same code there.
+- `src/cpu/{place_finder,pose_graph,mapper}.cpp`: loops, on the host only. The mapper gets its
+  registration as a function, so `cuda/device_aligner.cpp` can put it on the device.
 - `src/common/odometry_flow.hpp`: the decisions of the odometry (search, loss, restart), one template
   for both backends.
 - `src/cuda/work.cuh`: all launches, fills and copies. It returns the error of its own calls.
@@ -90,6 +95,18 @@ and this skill directory.
 
 Newest first.
 
+- Added a ROS 2 node (`ros/`, `ros/container.sh build`). Traps: the container needs
+  `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, and scans of 5 MB need `LARGE_DATA` and reliable delivery.
+  300 real scans agree with `demo/odometry` within 1 mm, not in bits. The cause is not proved.
+- Added the mapper: place finder, loops, pose graph (`mapper.hpp`, `place_finder.hpp`, `pose_graph.hpp`,
+  `device_aligner.hpp`), the program `slam`, and an HTML viewer (`tools/view_map.py`). Three drives: no
+  wrong loop, 0.22 to 0.37 m between two drives at worst, before 5.6 to 11.1 m.
+- Each earlier drive has its own place search. With one search, the scans of the present drive took
+  all candidates, and sun and snow had 24 correct candidates and not 180.
+- The first cost of a robust edge was constant for each large error, so no loop moved the graph. The
+  cost must be the integral of the weight. The limit of the weight now starts high and decreases.
+- Two loops that agree joined two different synthetic towns. The limits then came from sun and snow
+  (`score_loops.py --limits`). Rain was the test. Do not change the limits to make rain better.
 - The patches on 6,000 weather scans: wrong ground height at 3.5, 4.2 and 5.6 % of the places (sun, snow,
   rain), with one plane 5.9, 7.8 and 9.2 %. The snow and rain drives had no part in the design. CPU and
   GPU are identical on 151 of these scans (detector) and 150 (odometry).

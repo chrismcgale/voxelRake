@@ -26,7 +26,9 @@ target_compile_options(${PROJECT_NAME}_warnings INTERFACE $<$<COMPILE_LANGUAGE:C
 add_library(${PROJECT_NAME}_host STATIC src/cpu/status.cpp src/cpu/voxel_filter.cpp
                                          src/cpu/ground.cpp src/cpu/clusters.cpp src/cpu/boxes.cpp
                                          src/cpu/object_detector.cpp src/cpu/pose.cpp
-                                         src/cpu/registration.cpp src/cpu/odometry.cpp)
+                                         src/cpu/registration.cpp src/cpu/odometry.cpp
+                                         src/cpu/pose_graph.cpp src/cpu/place_finder.cpp
+                                         src/cpu/mapper.cpp)
 target_include_directories(${PROJECT_NAME}_host PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                                        $<INSTALL_INTERFACE:include>)
 # The public headers need C++20, also in a project that uses add_subdirectory.
@@ -56,7 +58,7 @@ if(VR_CUDA)
                                        src/cuda/radix_sort.cu src/cuda/voxel_filter.cu
                                        src/cuda/ground.cu src/cuda/neighbour_grid.cu
                                        src/cuda/clusters.cu src/cuda/boxes.cu src/cuda/registration.cu src/cuda/odometry.cu
-                                       src/cuda/object_detector.cpp)
+                                       src/cuda/object_detector.cpp src/cuda/device_aligner.cpp)
     set_source_files_properties(src/cuda/ground.cu src/cuda/clusters.cu src/cuda/boxes.cu
                                 src/cuda/registration.cu src/cuda/odometry.cu PROPERTIES COMPILE_OPTIONS --fmad=false)
     target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_host CUDA::cudart
