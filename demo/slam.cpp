@@ -1,12 +1,14 @@
 // Runs the odometry and the mapper, and writes the path and the map with closed loops.
 //
 //   slam --out directory [--max-place-distance d] [--max-misfit m] [--leaf m] [--min-keyframes n]
-//        scan.bin ... [--drive scan.bin ...]
+//        [--keyframes-dir directory] scan.bin ... [--drive scan.bin ...]
 //
 // --drive starts a new drive with an unknown position. The program writes on the GPU:
 //   poses.jsonl  one line for each scan: the pose of the odometry and the pose of the map
 //   loops.jsonl  one line for each loop that the registration checked
-//   map.ply      one point for each voxel of the first part; `seen` is the number of keyframes
+//   map.ply      one point for each voxel of the first part; `intensity` is the number of keyframes
+// --keyframes-dir: also writes the points of each keyframe in the sensor frame, as n.ply. The scan
+// is line n of poses.jsonl, and the first line is 0.
 #include <algorithm>
 #include <cstdio>
 #include <exception>
@@ -61,7 +63,7 @@ std::vector<Point4> download(DeviceSpan<const Point4> device) {
 
 int run(int argc, char** argv) {
     MapperConfig config;
-    std::filesystem::path out;
+    std::filesystem::path out, keyframes_dir;
     float leaf = 0.25F;
     std::uint32_t min_keyframes = 2;
     std::vector<std::vector<std::string>> drives(1);
@@ -79,6 +81,8 @@ int run(int argc, char** argv) {
             config.max_place_distance = std::stod(argv[++i]);
         } else if (name == "--max-misfit") {
             config.max_misfit = std::stod(argv[++i]);
+        } else if (name == "--keyframes-dir") {
+            keyframes_dir = argv[++i];
         } else if (name == "--leaf") {
             leaf = std::stof(argv[++i]);
         } else if (name == "--min-keyframes") {
@@ -138,6 +142,13 @@ int run(int argc, char** argv) {
     }
     const std::vector<Point4> map = mapper.map_points(leaf, 0, min_keyframes);
     write_points_ply(out / "map.ply", map);
+    if (!keyframes_dir.empty()) {
+        std::filesystem::create_directories(keyframes_dir);
+        for (const Keyframe& keyframe : mapper.keyframes()) {
+            write_points_ply(keyframes_dir / (std::to_string(keyframe.scan) + ".ply"),
+                             keyframe.points);
+        }
+    }
     std::printf("%zu scans, %zu keyframes, %zu loops used of %zu checked, %zu map points\n",
                 lines.size(), mapper.keyframes().size(),
                 static_cast<std::size_t>(std::ranges::count_if(mapper.loops(), &Loop::used)),
