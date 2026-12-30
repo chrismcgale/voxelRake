@@ -11,8 +11,9 @@ namespace voxelrake {
 struct DetectorConfig {
     VoxelConfig voxel{0.1F, 13};
     GroundConfig ground{};
-    float min_height = 0.3F;  // metres above the plane; lower points belong to the ground
-    float max_height = 1e6F;  // higher points are not used
+    bool ground_patches = true;  // false: the ground is one plane
+    float min_height = 0.3F;     // metres above the ground; lower points belong to the ground
+    float max_height = 1e6F;     // higher points are not used
     ClusterConfig clusters{};
     BoxConfig boxes{};
 };
@@ -20,6 +21,7 @@ struct DetectorConfig {
 struct DetectionStats {
     VoxelStats voxels{};
     GroundPlane ground;               // inliers = 0: no plane was found, and there are no objects
+    GroundPatches patches;            // all 0 if the ground is one plane
     std::uint32_t object_points = 0;  // voxels in the height interval
     ClusterStats clusters{};
 };

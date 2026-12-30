@@ -43,6 +43,8 @@ def score(poses: dict, path: Path) -> dict:
         "scans": len(rows),
         "distance_m": round(float(along[-1]), 1),
         "not_tracked": sum(not row["tracked"] for row in rows),
+        "coarse": sum(row.get("coarse", False) for row in rows),
+        "restarted": sum(row.get("restarted", False) for row in rows),
     }
     long_shifts, long_turns = [], []
     for distance in (*DISTANCES, *LONG_DISTANCES):

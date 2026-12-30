@@ -48,7 +48,8 @@ T parse_number(std::string_view text) {
 constexpr const char* kUsage =
     "usage: detect [--list file] [--out file.jsonl] [--points-dir directory] [--backend gpu|cpu]\n"
     "              [--leaf m] [--radius m] [--min-points n] [--min-height m] [--max-height m]\n"
-    "              [--ground-range m] [--ground-tolerance m] [--seed n] [scan.bin ...]";
+    "              [--ground-range m] [--ground-tolerance m] [--ground plane|patches] [--seed n] "
+    "[scan.bin ...]";
 
 Options parse_options(int argc, char** argv) {
     Options options;
@@ -89,6 +90,8 @@ Options parse_options(int argc, char** argv) {
             config.min_height = parse_number<float>(value);
         } else if (name == "--max-height") {
             config.max_height = parse_number<float>(value);
+        } else if (name == "--ground" && (value == "plane" || value == "patches")) {
+            config.ground_patches = value == "patches";
         } else if (name == "--ground-range") {
             config.ground.max_range = parse_number<float>(value);
         } else if (name == "--ground-tolerance") {
@@ -208,15 +211,17 @@ void write_settings(std::FILE* out, const Options& options) {
     std::fprintf(out,
                  "{\"backend\":\"%s\",\"leaf\":%g,\"radius\":%g,\"min_points\":%u,"
                  "\"min_height\":%g,\"max_height\":%g,\"ground_range\":%g,"
-                 "\"ground_tolerance\":%g,\"hypotheses\":%u,\"seed\":%u,"
+                 "\"ground_tolerance\":%g,\"ground_patches\":%s,\"hypotheses\":%u,\"seed\":%u,"
                  "\"box_fields\":[\"x\",\"y\",\"z\",\"length\",\"width\",\"height\",\"yaw\","
                  "\"points\"]}\n",
                  options.cpu ? "cpu" : "gpu", c.voxel.leaf, c.clusters.radius,
                  c.clusters.min_points, c.min_height, c.max_height, c.ground.max_range,
-                 c.ground.tolerance, c.ground.hypotheses, c.ground.seed);
+                 c.ground.tolerance, c.ground_patches ? "true" : "false", c.ground.hypotheses,
+                 c.ground.seed);
 }
 
-void write_frame(std::FILE* out, const std::string& path, std::size_t points, const Frame& frame) {
+void write_frame(std::FILE* out, const std::string& path, std::size_t points, const Frame& frame,
+                 bool with_patches) {
     const DetectionStats& s = frame.stats;
     std::fprintf(out,
                  "{\"scan\":%s,\"points\":%zu,\"voxels\":%u,\"non_finite\":%u,"
@@ -231,8 +236,18 @@ void write_frame(std::FILE* out, const std::string& path, std::size_t points, co
                      static_cast<unsigned long long>(frame.status.required));
         return;
     }
-    std::fputs(",\"boxes\":[", out);
     const char* separator = "";
+    if (with_patches) {  // a, b, c of each patch
+        std::fputs(",\"patches\":[", out);
+        for (std::uint32_t k = 0; k < kGroundPatches; ++k) {
+            std::fprintf(out, "%s[%.9g,%.9g,%.9g]", separator, s.patches.a[k], s.patches.b[k],
+                         s.patches.c[k]);
+            separator = ",";
+        }
+        std::fputs("]", out);
+        separator = "";
+    }
+    std::fputs(",\"boxes\":[", out);
     for (const ObjectBox& b : frame.boxes) {
         std::fprintf(out, "%s[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%u]", separator, b.x, b.y, b.z,
                      b.length, b.width, b.height, b.yaw, b.points);
@@ -271,7 +286,7 @@ int run(const Options& options) {
             throw std::runtime_error(std::string("detector: ") + to_string(frame.status.code));
         }
         complete = complete && frame.status.ok();
-        write_frame(out, path, scan.size(), frame);
+        write_frame(out, path, scan.size(), frame, options.config.ground_patches);
         if (!options.points_dir.empty() && frame.status.ok()) {
             const std::string name = std::filesystem::path(path).stem().string() + ".ply";
             write_labels_ply(std::filesystem::path(options.points_dir) / name, frame.points,

@@ -166,6 +166,37 @@ HOST_DEVICE_INLINE MapPoint locate(const Point4& rotated, const double t[3],
     return out;
 }
 
+// The voxel on the other side of the border number `rank`: 0 is the nearest border of the voxel
+// that contains the point, 2 is the third nearest. Of two equal distances, x comes before y before
+// z.
+HOST_DEVICE_INLINE std::uint64_t adjacent_key(const MapPoint& where, int rank,
+                                              const MapConfig& config) {
+    if (where.key == kRejectedKey) {
+        return kRejectedKey;
+    }
+    double distance[3];
+    for (int k = 0; k < 3; ++k) {
+        distance[k] = where.offset[k] < 0.5 ? where.offset[k] : 1.0 - where.offset[k];
+    }
+    int axis = 0;
+    for (int k = 0; k < 3; ++k) {
+        int before = 0;
+        for (int j = 0; j < 3; ++j) {
+            before += distance[j] < distance[k] || (distance[j] == distance[k] && j < k) ? 1 : 0;
+        }
+        axis = before == rank ? k : axis;
+    }
+    const std::uint32_t shift = static_cast<std::uint32_t>(axis) * config.axis_bits;
+    const std::uint64_t last = (std::uint64_t{1} << config.axis_bits) - 1;
+    const std::uint64_t cell = where.key >> shift & last;
+    const bool down = where.offset[axis] < 0.5;
+    if (cell == (down ? 0 : last)) {
+        return kRejectedKey;  // out of the map range
+    }
+    const std::uint64_t step = std::uint64_t{1} << shift;
+    return down ? where.key - step : where.key + step;
+}
+
 HOST_DEVICE_INLINE GaussianSums point_gaussian(const MapPoint& where, const Symmetric3& c) {
     const auto fixed = [](float value) { return llrintf(value * kCovarianceSteps); };
     return {1,
@@ -226,7 +257,7 @@ HOST_DEVICE_INLINE Symmetric3 mean_covariance(const GaussianSums& g) {
 
 // --- Normal equations
 
-inline constexpr std::uint32_t kEquationTerms = 29;  // 21 of H, 6 of b, the error, the matches
+inline constexpr std::uint32_t kEquationTerms = 29;  // 21 of H, 6 of b, the cost, the matches
 inline constexpr float kEquationSteps = 65536.0F;    // 2^16
 
 // The largest term is range^2 / (2 kFlat) = 2^25. With 2^16 steps and 2^21 points, a sum stays
@@ -278,7 +309,7 @@ HOST_DEVICE_INLINE NormalEquations point_equations(const Point4& q, const Point4
     for (int a = 0; a < 6; ++a) {
         put(wmj[0][a] * d[0] + wmj[1][a] * d[1] + wmj[2][a] * d[2]);
     }
-    put(weight * error);
+    put(error * root);  // Geman-McClure cost: 0 for no error, at most `kernel`
     out.terms[term] = 1;
     return out;
 }
@@ -289,8 +320,8 @@ Transform to_transform(const Pose& pose);
 bool gauss_newton_step(const NormalEquations& equations, Pose& pose, Twist& step);
 bool is_small(const Twist& step, const RegistrationConfig& config);
 // Uses the sums of one iteration. False: stop.
-bool next_iteration(const NormalEquations& equations, const RegistrationConfig& config,
-                    RegistrationResult& result);
+bool next_iteration(const NormalEquations& equations, std::uint32_t points,
+                    const RegistrationConfig& config, RegistrationResult& result);
 
 }  // namespace voxelrake::detail
 

@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "../../src/common/ground_math.hpp"
 #include "planes.hpp"
 #include "voxelrake/cpu_ground.hpp"
 
@@ -70,6 +71,70 @@ TEST_CASE("the ground fit reports that there is no plane") {
     }
 }
 
+TEST_CASE("the patches follow a road that bends") {
+    // The road is level near the sensor and goes up from x = 20 m, to a slope of 7 %. The plane
+    // cannot follow it. Each object point is 0.3 m to 6 m above the road.
+    const auto road = [](double x) { return -2.0 + 0.0007 * std::pow(std::max(x - 20, 0.0), 2); };
+    auto points = plane_scene(known_plane(0, 0, 0), 40000, 20000, 0.02, 8);
+    for (Point4& p : points) {
+        p.z += static_cast<float>(road(p.x));
+    }
+    GroundPlane plane;
+    REQUIRE(cpu::fit_ground(points, {}, plane).ok());
+    GroundPatches patches;
+    REQUIRE(cpu::fit_patches(points, plane, {}, patches).ok());
+    double plane_worst = 0;
+    double patch_worst = 0;
+    for (double x = -55; x <= 55; x += 2.5) {
+        for (double y = -20; y <= 20; y += 2.5) {
+            const Point4 p{static_cast<float>(x), static_cast<float>(y),
+                           static_cast<float>(road(x)), 0};
+            plane_worst = std::max(plane_worst, std::fabs(1.0 * detail::height_above(plane, p)));
+            patch_worst =
+                std::max(patch_worst, std::fabs(1.0 * detail::height_above(plane, patches, p)));
+        }
+    }
+    CAPTURE(plane_worst, patch_worst);
+    CHECK(plane_worst > 0.5);
+    CHECK(patch_worst < 0.15);
+}
+
+TEST_CASE("a patch without points continues the patch nearer to the sensor") {
+    // A road with a constant slope against the plane, and no points between 30 m and 60 m.
+    std::vector<Point4> points;
+    for (const Point4& p : plane_scene(known_plane(0.03, 0, 2), 60000, 0, 0.01, 9)) {
+        const float range = std::hypot(p.x, p.y);
+        if (range < 30) {
+            points.push_back(p);
+        }
+    }
+    const GroundPlane level{0, 0, 1, 2, 1};
+    GroundPatches patches;
+    REQUIRE(cpu::fit_patches(points, level, {}, patches).ok());
+    for (const float x : {10.0F, 25.0F, 40.0F, 55.0F}) {
+        const auto z = static_cast<float>(plane_z(known_plane(0.03, 0, 2), x, 1));
+        CAPTURE(x);
+        CHECK(std::fabs(detail::height_above(level, patches, {x, 1, z, 0})) < 0.1F);
+    }
+    // No plane, no patches.
+    REQUIRE(cpu::fit_patches(points, {}, {}, patches).ok());
+    CHECK(patches.c[0] == 0);
+}
+
+TEST_CASE("the patches have equal sectors") {
+    std::vector<int> counts(kGroundPatches);
+    for (int i = 0; i < 16000; ++i) {
+        const double angle = (i + 0.5) * 2 * 3.14159265358979 / 16000;
+        ++counts[detail::patch_index({static_cast<float>(20 * std::cos(angle)),
+                                      static_cast<float>(20 * std::sin(angle)), 0, 0})];
+    }
+    for (std::uint32_t k = 0; k < kGroundPatches; ++k) {
+        CHECK(std::abs(counts[k] - (k / kGroundSectors == 1 ? 1000 : 0)) <= 1);
+    }
+    CHECK(detail::patch_index({NAN, NAN, 0, 0}) / kGroundSectors == kGroundRings - 1);
+    CHECK(detail::patch_index({INFINITY, 0, 0, 0}) / kGroundSectors == kGroundRings - 1);
+}
+
 TEST_CASE("the ground fit rejects bad configurations") {
     const std::vector<Point4> points(10, {1, 2, 3, 0});
     GroundPlane plane;
@@ -92,7 +157,7 @@ TEST_CASE("the height selection keeps the open interval and the order") {
     const std::vector<Point4> points{{0, 0, -2, 0}, {1, 0, -1.5F, 0}, {2, 0, 0, 0},
                                      {3, 0, 1, 0},  {4, 0, NAN, 0},   {5, 0, 0.5F, 0}};
     std::vector<Point4> out;
-    cpu::select_heights(points, flat, 0.5F, 3.0F, out);
+    cpu::select_heights(points, flat, {}, 0.5F, 3.0F, out);
     REQUIRE(out.size() == 2);
     CHECK(out[0].x == 2);
     CHECK(out[1].x == 5);

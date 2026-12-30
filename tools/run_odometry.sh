@@ -16,7 +16,7 @@ mapfile -t scans < <(awk '!/^#/ {print $3}' "$root/tools/boreas_scenes.txt" | xa
 "$program" "${scans[@]}" > "$work/gpu.jsonl"
 "$program" --backend cpu "${scans[@]}" > "$work/cpu.jsonl"
 "$program" --no-deskew "${scans[@]}" > "$work/no_deskew.jsonl"
-for step in 2 3; do
+for step in 2 3 4 5 6; do
     some=()
     for ((i = 0; i < ${#scans[@]}; i += step)); do
         some+=("${scans[i]}")

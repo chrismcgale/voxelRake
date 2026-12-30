@@ -40,6 +40,8 @@ inline std::vector<voxelrake::Point4> street_scan(const voxelrake::Pose& street_
                      (random() % 2 == 0 ? 7 : -7) + 0.15 * std::sin(angle), 5 * unit(random)};
             }
         }
+        // Irregular distances. With equal distances, a step of one period is also a solution.
+        p[0] += 3.0 * std::sin(0.13 * p[0]);
         const voxelrake::Vector3 q = transform(sensor_from_street, p);
         points.push_back(
             {static_cast<float>(q[0]), static_cast<float>(q[1]), static_cast<float>(q[2]), 0});

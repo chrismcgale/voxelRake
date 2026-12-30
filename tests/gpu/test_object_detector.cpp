@@ -28,6 +28,7 @@ void check_detector(ObjectDetector& detector, const std::vector<Point4>& scan,
     REQUIRE(reference.run(scan, config, expected).ok());
     CHECK(std::memcmp(&stats.voxels, &expected.voxels, sizeof(VoxelStats)) == 0);
     CHECK(std::memcmp(&stats.ground, &expected.ground, sizeof(GroundPlane)) == 0);
+    CHECK(std::memcmp(&stats.patches, &expected.patches, sizeof(GroundPatches)) == 0);
     CHECK(stats.object_points == expected.object_points);
     CHECK(stats.clusters.pairs == expected.clusters.pairs);
     CHECK(stats.clusters.clusters == expected.clusters.clusters);
@@ -46,6 +47,7 @@ TEST_CASE("the detector gives the same bits as the CPU reference") {
     ObjectDetector detector({n, n, 10'000'000, 10000});
     check_detector(detector, scan, {});
     check_detector(detector, scan, {.min_height = 0.2F, .max_height = 3.0F});
+    check_detector(detector, scan, {.ground_patches = false});
     check_detector(detector, {}, {});
     // Only a vertical wall: no ground, no objects, and nothing stays from the last frame.
     scan.clear();

@@ -1,6 +1,7 @@
 // Runs the odometry on consecutive scans of one drive and writes one JSON line for each scan.
 //
-//   odometry [--backend gpu|cpu] [--no-deskew] [--leaf m] [--map-leaf m] [--normal-radius m]
+//   odometry [--backend gpu|cpu] [--no-deskew] [--no-adjacent] [--leaf m] [--map-leaf m]
+//   [--normal-radius m]
 //            [--kernel k] [--points-dir directory] scan.bin ...
 //
 // --points-dir: writes the filtered points of each scan, without the motion, in the sensor frame.
@@ -34,10 +35,13 @@ void write_line(const std::string& path, const OdometryResult& r, double millise
                     row < 2 ? "," : "],");
     }
     std::printf(
-        "\"tracked\":%s,\"iterations\":%u,\"matches\":%u,\"voxels\":%u,\"map_voxels\":%u,"
+        "\"tracked\":%s,\"coarse\":%s,\"restarted\":%s,\"iterations\":%u,\"matches\":%u,\"misfit\":"
+        "%.4f,\"voxels\":"
+        "%u,\"map_voxels\":%u,"
         "\"ms\":%.3f}\n",
-        r.tracked ? "true" : "false", r.registration.iterations, r.registration.matches,
-        r.voxels.voxels, r.map_voxels, milliseconds);
+        r.tracked ? "true" : "false", r.coarse ? "true" : "false", r.restarted ? "true" : "false",
+        r.registration.iterations, r.registration.matches, r.registration.misfit, r.voxels.voxels,
+        r.map_voxels, milliseconds);
 }
 
 // The file name is the time in microseconds. A smaller number keeps more digits.
@@ -66,6 +70,8 @@ int run(int argc, char** argv) {
             paths.emplace_back(name);
         } else if (name == "--no-deskew") {
             use_times = false;
+        } else if (name == "--no-adjacent") {
+            config.registration.use_adjacent = false;
         } else if (i + 1 == argc) {
             throw std::invalid_argument("missing value");
         } else if (name == "--backend") {

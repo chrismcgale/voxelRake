@@ -60,7 +60,7 @@ def pipeline() -> None:
     ax.plot([width, fork], [axis, axis], "k", lw=0.9)
     ax.plot([fork, fork], [bottom + height / 2, top + height / 2], "k", lw=0.9)
     motion = ("Deskew", "Voxel filter\n0.5 m", "Normals,\nVGICP", "Pose, map\nupdate")
-    objects = ("Voxel filter\n0.1 m", "Ground\nplane", "Grid, graph,\nclusters", "Object\nboxes")
+    objects = ("Voxel filter\n0.1 m", "Ground\npatches", "Grid, graph,\nclusters", "Object\nboxes")
     for y, name, stages in ((top, "motion", motion), (bottom, "objects", objects)):
         for x, text in zip(columns, stages, strict=True):
             box(x, y, text)
@@ -183,7 +183,7 @@ def weather() -> None:
     left.set_title("(a) Odometry, 2,000 scans each")
     right.set(xlim=(0, 1.9), ylim=(0, 100), xlabel="place on the road [km]")
     right.set_ylabel("wrong ground height [%]")
-    right.set_title("(b) Ground plane at the same places")
+    right.set_title("(b) Ground at the same places")
     left.legend()
     right.legend(loc="upper left")
     fig.tight_layout()

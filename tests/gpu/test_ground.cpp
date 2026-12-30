@@ -44,9 +44,18 @@ TEST_CASE("the ground fit gives the same bits on the CPU and on the GPU") {
                 REQUIRE(cpu::fit_ground(scene, config, cpu_plane).ok());
                 REQUIRE(finder.fit(points.span(), config, stream.get(), gpu_plane).ok());
                 CHECK(same_plane(cpu_plane, gpu_plane));
+                GroundPatches cpu_patches;
+                GroundPatches gpu_patches;
+                REQUIRE(cpu::fit_patches(scene, cpu_plane, config, cpu_patches).ok());
+                REQUIRE(
+                    finder.fit_patches(points.span(), gpu_plane, config, stream.get(), gpu_patches)
+                        .ok());
+                CHECK(std::memcmp(&cpu_patches, &gpu_patches, sizeof(cpu_patches)) == 0);
                 std::vector<Point4> expected;
-                cpu::select_heights(scene, cpu_plane, 0.2F, 3.0F, expected);
-                REQUIRE(finder.select(points.span(), gpu_plane, 0.2F, 3.0F, stream.get()).ok());
+                cpu::select_heights(scene, cpu_plane, cpu_patches, 0.2F, 3.0F, expected);
+                REQUIRE(
+                    finder.select(points.span(), gpu_plane, gpu_patches, 0.2F, 3.0F, stream.get())
+                        .ok());
                 CHECK(same_points(expected, to_host(finder.selected())));
             }
         }
@@ -61,11 +70,16 @@ TEST_CASE("the ground fit gives the same bits on each run", "[repeat]") {
     GroundPlane first;
     REQUIRE(finder.fit(points.span(), {}, stream.get(), first).ok());
     CHECK(first.inliers > 0);
+    GroundPatches first_patches;
+    REQUIRE(finder.fit_patches(points.span(), first, {}, stream.get(), first_patches).ok());
     int different = 0;
     for (int repeat = 0; repeat < 1000; ++repeat) {
         GroundPlane plane;
         REQUIRE(finder.fit(points.span(), {}, stream.get(), plane).ok());
-        different += !same_plane(first, plane);
+        GroundPatches patches;
+        REQUIRE(finder.fit_patches(points.span(), plane, {}, stream.get(), patches).ok());
+        different += !same_plane(first, plane) ||
+                     std::memcmp(&patches, &first_patches, sizeof(patches)) != 0;
     }
     CHECK(different == 0);
 }
@@ -78,7 +92,13 @@ TEST_CASE("the ground finder reports capacity and argument errors") {
     const Status status = finder.fit(points.span(), {}, stream.get(), plane);
     CHECK(status.code == StatusCode::kCapacity);
     CHECK(status.required == 11);
-    CHECK(finder.select(points.span(), plane, 0, 1, stream.get()).code == StatusCode::kCapacity);
+    CHECK(finder.select(points.span(), plane, {}, 0, 1, stream.get()).code ==
+          StatusCode::kCapacity);
+    GroundPatches patches;
+    CHECK(finder.fit_patches(points.span(), plane, {}, stream.get(), patches).code ==
+          StatusCode::kCapacity);
+    CHECK(finder.fit_patches({nullptr, 5}, plane, {}, stream.get(), patches).code ==
+          StatusCode::kInvalidArgument);
     CHECK(finder.fit(points.first(5), {.hypotheses = 0}, stream.get(), plane).code ==
           StatusCode::kInvalidArgument);
     CHECK(finder.fit({nullptr, 5}, {}, stream.get(), plane).code == StatusCode::kInvalidArgument);

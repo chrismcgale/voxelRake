@@ -42,6 +42,13 @@ public:
             error_ = cudaMemcpyAsync(device, pinned, sizeof(T), cudaMemcpyHostToDevice, stream_);
         }
     }
+    template <class T>
+    void copy(T* to, const T* from, std::size_t count) {  // both on the device
+        if (error_ == cudaSuccess && count != 0) {
+            error_ =
+                cudaMemcpyAsync(to, from, count * sizeof(T), cudaMemcpyDeviceToDevice, stream_);
+        }
+    }
     // Copies to host memory and waits for the stream.
     template <class T>
     void download(T* host, const T* device, std::size_t count) {

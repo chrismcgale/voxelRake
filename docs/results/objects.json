@@ -10,6 +10,7 @@
   "max_height": 1000000.0,
   "ground_range": 40,
   "ground_tolerance": 0.15,
+  "ground_patches": true,
   "hypotheses": 512,
   "seed": 1,
   "box_fields": [
@@ -24,111 +25,111 @@
   ]
  },
  "all 0-200 m": {
-  "objects": 2915,
-  "found": 0.833,
-  "merged": 0.143,
-  "split": 0.019
+  "objects": 2918,
+  "found": 0.85,
+  "merged": 0.131,
+  "split": 0.015
  },
  "all 0-20 m": {
-  "objects": 894,
-  "found": 0.806,
-  "merged": 0.183,
-  "split": 0.008
+  "objects": 893,
+  "found": 0.819,
+  "merged": 0.175,
+  "split": 0.004
  },
  "all 20-40 m": {
-  "objects": 1154,
-  "found": 0.821,
-  "merged": 0.162,
-  "split": 0.012
+  "objects": 1153,
+  "found": 0.841,
+  "merged": 0.146,
+  "split": 0.01
  },
  "all 40-60 m": {
-  "objects": 665,
-  "found": 0.874,
-  "merged": 0.087,
-  "split": 0.032
+  "objects": 669,
+  "found": 0.894,
+  "merged": 0.073,
+  "split": 0.028
  },
  "all 60-80 m": {
-  "objects": 192,
-  "found": 0.885,
-  "merged": 0.042,
-  "split": 0.057
+  "objects": 193,
+  "found": 0.896,
+  "merged": 0.047,
+  "split": 0.052
  },
  "Car 0-200 m": {
-  "objects": 1307,
-  "found": 0.9,
-  "merged": 0.054,
-  "split": 0.036
+  "objects": 1309,
+  "found": 0.925,
+  "merged": 0.042,
+  "split": 0.028
  },
  "Car 0-20 m": {
-  "objects": 334,
-  "found": 0.919,
-  "merged": 0.06,
-  "split": 0.018
+  "objects": 333,
+  "found": 0.946,
+  "merged": 0.039,
+  "split": 0.012
  },
  "Car 20-40 m": {
-  "objects": 502,
-  "found": 0.908,
-  "merged": 0.06,
-  "split": 0.024
+  "objects": 501,
+  "found": 0.936,
+  "merged": 0.042,
+  "split": 0.016
  },
  "Car 40-60 m": {
-  "objects": 337,
-  "found": 0.869,
+  "objects": 341,
+  "found": 0.891,
   "merged": 0.056,
-  "split": 0.059
+  "split": 0.05
  },
  "Car 60-80 m": {
   "objects": 128,
-  "found": 0.891,
+  "found": 0.914,
   "merged": 0.016,
-  "split": 0.07
+  "split": 0.062
  },
  "Pedestrian 0-200 m": {
-  "objects": 1382,
-  "found": 0.759,
-  "merged": 0.238,
+  "objects": 1383,
+  "found": 0.771,
+  "merged": 0.226,
   "split": 0.001
  },
  "Pedestrian 0-20 m": {
   "objects": 482,
-  "found": 0.716,
+  "found": 0.718,
   "merged": 0.282,
   "split": 0.0
  },
  "Pedestrian 20-40 m": {
   "objects": 581,
-  "found": 0.735,
-  "merged": 0.26,
-  "split": 0.002
+  "found": 0.75,
+  "merged": 0.244,
+  "split": 0.003
  },
  "Pedestrian 40-60 m": {
   "objects": 278,
-  "found": 0.867,
-  "merged": 0.133,
+  "found": 0.892,
+  "merged": 0.101,
   "split": 0.0
  },
  "Pedestrian 60-80 m": {
-  "objects": 40,
-  "found": 0.875,
-  "merged": 0.125,
+  "objects": 41,
+  "found": 0.854,
+  "merged": 0.146,
   "split": 0.0
  },
  "Cyclist 0-200 m": {
   "objects": 172,
-  "found": 0.913,
-  "merged": 0.081,
-  "split": 0.006
+  "found": 0.924,
+  "merged": 0.07,
+  "split": 0.0
  },
  "Cyclist 0-20 m": {
   "objects": 75,
-  "found": 0.88,
-  "merged": 0.107,
-  "split": 0.013
+  "found": 0.893,
+  "merged": 0.093,
+  "split": 0.0
  },
  "Cyclist 20-40 m": {
   "objects": 56,
-  "found": 0.929,
-  "merged": 0.071,
+  "found": 0.946,
+  "merged": 0.054,
   "split": 0.0
  },
  "Cyclist 40-60 m": {
@@ -145,35 +146,35 @@
  },
  "ground error 0-20 m": {
   "cars": 335,
-  "median": -0.112,
-  "p10": -0.23,
-  "p90": 0.064,
-  "beyond 0.3 m": 0.099
+  "median": -0.133,
+  "p10": -0.211,
+  "p90": -0.047,
+  "beyond 0.3 m": 0.075
  },
  "ground error 20-40 m": {
   "cars": 509,
-  "median": -0.127,
-  "p10": -0.259,
-  "p90": 0.141,
-  "beyond 0.3 m": 0.112
+  "median": -0.133,
+  "p10": -0.248,
+  "p90": -0.054,
+  "beyond 0.3 m": 0.071
  },
  "ground error 40-60 m": {
   "cars": 346,
-  "median": -0.154,
-  "p10": -0.467,
-  "p90": 0.227,
-  "beyond 0.3 m": 0.306
+  "median": -0.147,
+  "p10": -0.281,
+  "p90": -0.029,
+  "beyond 0.3 m": 0.098
  },
  "ground error 60-80 m": {
   "cars": 134,
-  "median": -0.182,
-  "p10": -0.525,
-  "p90": 0.365,
-  "beyond 0.3 m": 0.403
+  "median": -0.143,
+  "p10": -0.304,
+  "p90": -0.041,
+  "beyond 0.3 m": 0.119
  },
  "yaw error of found cars [deg]": {
-  "cars": 1176,
-  "median": 6.3,
-  "p90": 26.9
+  "cars": 1211,
+  "median": 6.1,
+  "p90": 25.5
  }
 }

@@ -39,6 +39,8 @@ struct MapConfig {
 
 struct RegistrationConfig {
     std::uint32_t max_iterations = 30;
+    // A point in an empty voxel takes the nearest of 3 adjacent voxels that has points.
+    bool use_adjacent = true;
     double kernel = 10.0;                 // error with a weight of 1 / 4, in squared deviations
     double rotation_tolerance = 1e-4;     // radians: a smaller step ends the iterations
     double translation_tolerance = 1e-3;  // metres
@@ -48,8 +50,11 @@ struct RegistrationConfig {
 struct RegistrationResult {
     Pose map_from_sensor;
     std::uint32_t iterations = 0;
-    std::uint32_t matches = 0;  // points in an occupied voxel, in the last iteration
-    bool converged = false;     // false: too few matches, no unique solution, or no small step
+    std::uint32_t matches = 0;  // points with a voxel, in the last iteration
+    // Mean cost of the points in the last iteration, 0 to 1. A point with no voxel or with a very
+    // large error counts as 1.
+    double misfit = 1.0;
+    bool converged = false;  // false: too few matches, no unique solution, or no small step
 };
 
 // Sums over the points of one voxel, as fixed-point numbers: the count, the offset in the voxel,

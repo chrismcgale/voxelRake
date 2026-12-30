@@ -54,11 +54,40 @@ __global__ void add_moments_kernel(const Point4* points, std::uint32_t n, Ground
     }
 }
 
-__global__ void flag_heights_kernel(const Point4* points, std::uint32_t n, GroundPlane plane,
-                                    float min_height, float max_height, std::uint8_t* flags) {
+__global__ void count_heights_kernel(const Point4* points, std::uint32_t n, GroundPlane plane,
+                                     std::uint32_t* histograms) {
     const std::uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
-        flags[i] = keep_height(points[i], plane, min_height, max_height) ? 1 : 0;
+        const std::uint32_t bin = height_bin(points[i], plane);
+        if (bin < kGroundPatches * kHeightBins) {
+            atomicAdd(histograms + bin, 1U);
+        }
+    }
+}
+
+__global__ void add_patch_moments_kernel(const Point4* points, std::uint32_t n, GroundPlane plane,
+                                         GroundPatches patches, float tolerance, Moments* moments) {
+    const std::uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) {
+        return;
+    }
+    const Moments own = patch_moments(points[i], plane, patches, tolerance);
+    if (own.n == 0) {
+        return;
+    }
+    const auto* const values = reinterpret_cast<const std::int64_t*>(&own);
+    auto* const sums = reinterpret_cast<unsigned long long*>(moments + patch_index(points[i]));
+    for (std::uint32_t k = 0; k < kMomentWords; ++k) {
+        atomicAdd(sums + k, static_cast<unsigned long long>(values[k]));
+    }
+}
+
+__global__ void flag_heights_kernel(const Point4* points, std::uint32_t n, GroundPlane plane,
+                                    GroundPatches patches, float min_height, float max_height,
+                                    std::uint8_t* flags) {
+    const std::uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        flags[i] = keep_height(points[i], plane, patches, min_height, max_height) ? 1 : 0;
     }
 }
 
@@ -70,9 +99,11 @@ GroundFinder::GroundFinder(std::uint32_t max_points)
       selected_(max_points),
       flags_(max_points),
       candidates_(kMaxHypotheses * detail::kCandidateWords),
-      moments_(detail::kMomentWords),
+      moments_(kGroundPatches * detail::kMomentWords),
       host_candidates_(kMaxHypotheses * detail::kCandidateWords),
-      host_moments_(detail::kMomentWords),
+      host_moments_(kGroundPatches * detail::kMomentWords),
+      histograms_(kGroundPatches * detail::kHeightBins),
+      host_histograms_(kGroundPatches * detail::kHeightBins),
       count_(1),
       host_count_(1),
       scan_workspace_(max_points) {}
@@ -123,8 +154,51 @@ Status GroundFinder::fit(DeviceSpan<const Point4> points, const GroundConfig& co
     return Status::success();
 }
 
+Status GroundFinder::fit_patches(DeviceSpan<const Point4> points, const GroundPlane& plane,
+                                 const GroundConfig& config, cudaStream_t stream,
+                                 GroundPatches& patches) noexcept {
+    patches = {};
+    if (!is_valid(config) || (points.data == nullptr && points.size != 0)) {
+        return Status::invalid_argument();
+    }
+    if (points.size > std::min(max_points_, 1U << 25)) {
+        return Status::capacity(points.size);
+    }
+    const std::uint32_t n = points.size;
+    if (n == 0 || plane.inliers == 0) {
+        return Status::success();
+    }
+    const std::uint32_t blocks = detail::blocks_for(n, detail::kThreads);
+    constexpr std::uint32_t kBins = kGroundPatches * detail::kHeightBins;
+    detail::Work work(stream);
+    work.fill_bytes(histograms_.data(), 0, kBins);
+    work.launch(blocks, detail::count_heights_kernel, points.data, n, plane, histograms_.data());
+    work.download(host_histograms_.data(), histograms_.data(), kBins);
+    if (!work.ok()) {
+        return work.status();
+    }
+    GroundPatches found;
+    const detail::PatchFlags flags = detail::seed_patches(host_histograms_.data(), config, found);
+    auto* const moments = reinterpret_cast<detail::Moments*>(moments_.data());
+    for (std::uint32_t pass = 0; pass < config.refinements; ++pass) {
+        work.fill_bytes(moments, 0, kGroundPatches);
+        work.launch(blocks, detail::add_patch_moments_kernel, points.data, n, plane, found,
+                    config.tolerance, moments);
+        work.download(host_moments_.data(), moments_.data(), kGroundPatches * detail::kMomentWords);
+        if (!work.ok()) {
+            return work.status();
+        }
+        detail::solve_patches(reinterpret_cast<const detail::Moments*>(host_moments_.data()), flags,
+                              found);
+    }
+    detail::continue_patches(flags, found);
+    patches = found;
+    return Status::success();
+}
+
 Status GroundFinder::select(DeviceSpan<const Point4> points, const GroundPlane& plane,
-                            float min_height, float max_height, cudaStream_t stream) noexcept {
+                            const GroundPatches& patches, float min_height, float max_height,
+                            cudaStream_t stream) noexcept {
     selected_count_ = 0;
     if (points.data == nullptr && points.size != 0) {
         return Status::invalid_argument();
@@ -138,7 +212,7 @@ Status GroundFinder::select(DeviceSpan<const Point4> points, const GroundPlane& 
     }
     detail::Work work(stream);
     work.launch(detail::blocks_for(n, detail::kThreads), detail::flag_heights_kernel, points.data,
-                n, plane, min_height, max_height, flags_.data());
+                n, plane, patches, min_height, max_height, flags_.data());
     if (!work.ok()) {
         return work.status();
     }

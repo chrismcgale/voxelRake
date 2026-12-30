@@ -1,10 +1,8 @@
 # voxelrake
 
 A CUDA and C++20 library that finds the objects in each LiDAR scan and the motion of the sensor between scans. A scan of
-approximately 220,000 points becomes a list of object boxes in 1.6 ms† on a laptop GPU. All kernels are in this repository, from the
+approximately 220,000 points becomes a list of object boxes in 1.4 ms on a laptop GPU. All kernels are in this repository, from the
 prefix scan to the registration. A CPU reference gives the same bits for each stage.
-
-† *Preliminary time from a busy machine. It will be measured again on a quiet machine.*
 
 ![A street of cubes turns pale, the cars, people and poles get colours, and a black box appears around each one](docs/images/objects.webp)
 
@@ -54,8 +52,9 @@ not remove noise.*
 ## What the detector does
 
 1. **Voxel filter.** One centroid for each occupied voxel of 0.1 m.
-2. **Ground plane.** 512 random planes get a score: the points near the plane minus the points below it. Real surfaces are seldom
+2. **Ground.** 512 random planes get a score: the points near the plane minus the points below it. Real surfaces are seldom
    below the road, so this score rejects a plane through a hedge or a roof. Least squares then improves the best plane.
+   A road is not a plane, so each of 112 patches (7 rings, 16 sectors) then gets its own small plane.
 3. **Clusters.** A hash grid gives the neighbours within 0.5 m. A graph holds each pair, and connected components join the points.
 4. **Boxes.** Each cluster gets an upright box. The box tries 32 directions and takes the one with the most points near its border.
 
@@ -72,8 +71,10 @@ All four stages have these properties:
 1. **Deskew.** The sensor moves while it turns. Each point goes to the reference time of its scan, with the motion between the last two scans.
 2. **Normals.** Each filtered point gets a normal from its neighbours within 1 m.
 3. **Registration.** Voxelized GICP moves the scan to the map. Each voxel of the map is a Gaussian distribution, and points with a
-   large error get a small weight.
+   large error get a small weight. A point in an empty voxel looks in up to three adjacent voxels, the nearest border first.
 4. **Map.** The scan goes into the map, and voxels farther than 150 m from the sensor go away.
+5. **Recovery.** If the scan does not fit the map, a second search uses 4 m voxels and the last good scan. The first motion of a
+   drive always gets this search, and the pose with the lower error wins.
 
 The odometry has the same three properties as the detector. I compared the CPU and the GPU on the 70 scans, and each pose is identical.
 
@@ -116,6 +117,24 @@ build/release/demo/detect <file.bin> ...                               # one JSO
 build/release/demo/odometry <file.bin> <file.bin> ...                  # consecutive scans, one pose for each
 ```
 
+### Python
+
+The Python module needs [nanobind](https://github.com/wjakob/nanobind) and NumPy. The input is a `float32` array of shape (n, 4). An
+array on the GPU from a library with DLPack, for example PyTorch or CuPy, is used in place, without a copy.
+
+```bash
+cmake --preset release -DVR_PYTHON=ON && cmake --build --preset release -j4
+PYTHONPATH=build/release/python python3 demo/python_example.py <file.bin> <file.bin> ...
+```
+
+```python
+import voxelrake
+
+objects = voxelrake.ObjectDetector().run(points)          # boxes, labels, points above the ground
+odometry = voxelrake.Odometry()
+motion = odometry.run(points, time, times)                # pose (4, 4) from the sensor to the map
+```
+
 To make the map, the drive and the snowfall animations again, download 72 more scans (384 MB). The script needs
 the Python packages in `tools/requirements.txt`.
 
@@ -153,13 +172,15 @@ std::vector<ObjectBox> find_objects(const std::vector<Point4>& scan) {
 }
 ```
 
-To use the library in another CMake project, call `add_subdirectory` and link the target `voxelrake`. The tests and the programs
-are then not built. `voxelrake_host` is the CPU reference without CUDA.
+To use the library in another CMake project, call `add_subdirectory`, or install it and call `find_package(voxelrake)`. Then link
+the target `voxelrake::voxelrake`. The tests and the programs are not built with `add_subdirectory`. The target
+`voxelrake::voxelrake_host` is the CPU reference without CUDA.
 
 ## Results
 
 All results are from one laptop: RTX 5070 Laptop GPU, Core Ultra 9 285H, driver 620.85.02, CUDA 13.5, AC
-power, "balanced" profile. Other programs ran at the same time: the load average was 1.5 to 10, and 16 to 32 for the detector. Each case ran
+power, "balanced" profile. No other test or build ran, and the load average was 2 to 5. CPU turbo boost was off, so the
+CPU times are longer than with boost. Each case ran
 in 5 separate processes in random order. The raw data is in [docs/results](docs/results).
 
 The baselines are [CUB](https://github.com/NVIDIA/cccl), the primitives library from NVIDIA, and one CPU
@@ -176,25 +197,32 @@ cluster also contains other things. Split: no cluster has half of the object. Th
 
 | Full detector, wall time [ms] | Tight loop p50 | 10 Hz p50 | p99 |
 |---|---|---|---|
-| Native, with transfers | 1.6† | 2.1† | to be measured |
-| CPU, 1 thread | 97† | 108† | to be measured |
+| Native, with transfers | 1.4 | 2.0 | 6.3 |
+| CPU, 1 thread | 100 | 100 | 108 |
 
-† Preliminary, and also the bars in panel (a). Other programs used the GPU and the CPU during this study: the medians of the 5 GPU
-processes at 10 Hz go from 1.7 to 29 ms. These times will be measured again on a quiet machine.
+These times are for the ground with patches.
 
 **Accuracy.** Boreas has labelled boxes for one dry day. I selected the settings on 14 scans and scored 86 other scans of the same
-drive one time. The labels cover 2,915 objects, and the detector found 83 % of them: 90 % of the cars, 91 % of the cyclists and 76 % of the
+drive one time with each ground model. The labels cover 2,918 objects, and the detector found 85 % of them: 92 % of the cars, 92 % of the cyclists and 77 % of the
 pedestrians. Poles, trees and walls have no label, so I cannot give the number of false objects.
 
 **Where it fails:**
 
-- **People who walk together become one object.** 24 % of the pedestrians merged with a neighbour. A radius of 0.3 m is not a
+- **People who walk together become one object.** 23 % of the pedestrians merged with a neighbour. A radius of 0.3 m is not a
   solution: on the 14 design scans it found 85 % of the objects, and 0.5 m found 87 %.
-- **One plane is not a street.** Within 40 m, the plane is within 0.3 m of the bottom of 89 % of the labelled cars. From 60 to 80 m, this
-  is 60 %. A road that bends needs more than one plane, and this is a planned step.
+- **The ground can have steps.** Each patch has its own plane, and two patches do not always agree at their border. In a patch with few
+  road points, a hedge or a footpath can become the ground.
 - **The direction of a box is approximate.** For the cars that were found, the median error is 6.3° and the 90th percentile is 27°. The
   sensor often sees only one side of a car.
 - **There are no labels for rain and snow.** I tested both without labels, see "Sun, snow and rain".
+
+| Cars with a ground error above 0.3 m, 86 scans | 0 to 20 m | 20 to 40 m | 40 to 60 m | 60 to 80 m |
+|---|---|---|---|---|
+| One plane | 10 % | 11 % | 31 % | 40 % |
+| Patches (default) | 8 % | 7 % | 10 % | 12 % |
+
+The ground error is the distance between the ground and the bottom of the labelled box. With one plane, the detector found 83 % of the
+objects. I selected the settings of the patches on the same 14 scans, and they come from the same drive as the 86 others.
 
 The clusters are identical to the connected components of SciPy on 100 scans. I did not compare them with PCL.
 
@@ -208,19 +236,23 @@ GNSS and inertial solution of the dataset.*
 | 70 scans, 94 m | Mean error over 50 m | Error at the end |
 |---|---|---|
 | With deskew | 0.19 %, 0.25° for each 100 m | 0.20 m |
-| Without deskew | 3.06 %, 0.74° for each 100 m | 2.84 m |
+| Without deskew | 2.99 %, 0.72° for each 100 m | 2.75 m |
 
 | Odometry with transfers, wall time [ms] | p50 | max |
 |---|---|---|
-| Native | to be measured | to be measured |
-| CPU, 1 thread | to be measured | to be measured |
+| Native | 1.4 | 5.2 |
+| CPU, 1 thread | 70 | 85 |
 
 - **The registration agrees with [small_gicp](https://github.com/koide3/small_gicp).** Both libraries got the same points, voxel sizes and first
-  guess. The median difference between them is 5 mm and the maximum is 14 mm. Without deskew, each one is approximately
+  guess. The median difference between them is 6 mm and the maximum is 16 mm. Without deskew, each one is approximately
   40 mm from the reference.
 - **The 70 scans are a short test** on one dry street at approximately 50 km/h. The next section has longer drives.
-- **A fast start fails.** The first guess for the second scan is "no motion". With each second scan, 2.8 m apart, the odometry works.
-  With each third scan, 4.3 m apart, it loses 21 of 24 scans and does not recover. The result then has `tracked = false`.
+- **A fast start has a limit.** The first guess for the second scan is "no motion". With each fourth scan, the start step is 5.7 m, and
+  the odometry follows all 18 scans. With each fifth scan, it is 7.1 m, and the odometry loses 13 of 14 scans.
+- **A wrong pose can look good.** In a synthetic street, a start step of 3 m gives a wrong pose that counts as tracked. The street
+  has equal walls and few objects, so two positions look almost the same.
+- **A new map breaks the path.** After three lost scans, the odometry starts a new map at its prediction. The result then has
+  `restarted = true`, and the motion during the loss is not known.
 - **There is no loop closure**, so the error grows with the distance.
 
 ### Sun, snow and rain
@@ -236,13 +268,17 @@ boreas-2021-04-29-15-55 (rain). (b) shows the share for each 100 m of the road.*
 | Scans that the odometry lost | 0 | 0 | 0 |
 | Mean odometry error over 100 to 800 m | 0.47 % | 0.28 % | 0.34 % |
 | Position error at the end | 20 m | 17 m | 17 m |
-| Places with a wrong ground height | 5.9 % | 7.8 % | 9.2 % |
-| Clusters that appear again in the next scan | 58 % | 50 % | 52 % |
+| Places with a wrong ground height | 3.5 % | 4.2 % | 5.6 % |
+| The same, with one plane | 5.9 % | 7.8 % | 9.2 % |
+| Clusters that appear again in the next scan | 65 % | 60 % | 62 % |
+| The same, with one plane | 58 % | 50 % | 52 % |
+| Lost scans with only each fifth scan | 3 of 400 | 9 of 400 | 0 of 400 |
 
 - **The odometry works in all three drives.** In the dry drive, 18 of the 20 m at the end are vertical. In snow and rain, the horizontal
   part is also 10 m. This is one drive for each condition, so the table does not show that snow is better than sun. The error uses the distances of the KITTI benchmark, but the data is not KITTI.
 - **The place has more effect on the ground than the weather.** A height is wrong if it differs by more than 0.3 m from the median height of the
   sensor on the dry drive. The worst part, near 1.6 km, is bad in all three drives.
+- **With each fifth scan, 0.5 s apart, the odometry loses some scans in sun and snow.** It then starts a new map, and the path has a step.
 - **The clusters are less stable in snow and rain.** Trees and hedges split in a new way in each scan, also on the dry drive. Without labels, I
   cannot say how many of the other clusters are snow, spray or real objects.
 - **Limits.** The rain is light: drops on the camera and a wet road. The table gives each 10 m of the road the same weight, because a car that waits for
@@ -255,13 +291,13 @@ boreas-2021-04-29-15-55 (rain). (b) shows the share for each 100 m of the road.*
 *Wall time with the wait for the GPU. The points are the median of 5 process medians, and the bars show the
 lowest and the highest process. The sort times contain one copy of the keys. Panel (f): above 1, CUB is faster.*
 
-- At the size of one scan, the native sorts are within 10 % of CUB: 70 against 64 µs for 32-bit keys, and 114
-  against 123 µs for 64-bit keys. The native scan takes 25 µs and the CUB scan takes 20 µs.
+- At the size of one scan, the native sorts are within 10 % of CUB: 67 against 61 µs for 32-bit keys, and 113
+  against 110 µs for 64-bit keys. The native scan takes 23 µs and the CUB scan takes 20 µs.
 - **CUB wins at large sizes.** At one million elements, its sorts are 1.3 to 1.4 times faster and its scan is 1.7
   times faster. At four million, its scan is 2.8 times faster. It also wins for sorts of 1,000 elements, and for
-  32-bit keys at 4,000 elements (30 against 56 µs).
-- **The CPU wins for small inputs.** One thread is faster than the GPU for scan and compaction below
-  approximately 65,000 elements, and for a sort of 1,000 elements.
+  32-bit keys at 4,000 elements (26 against 54 µs).
+- **The CPU wins for small inputs.** One thread is faster than the GPU for scan and compaction up to
+  approximately 16,000 elements, and for a sort of 1,000 elements.
 
 ### Latency at the sensor rate
 
@@ -274,17 +310,17 @@ Panel (a) has 3,000 frames for each curve. Panel (b) has 1,500, and each one sta
 
 | Voxel filter, wall time [ms] | Tight loop p50 | p99 | max | 10 Hz p50 | p99 | max | Frames above 1 ms at 10 Hz |
 |---|---|---|---|---|---|---|---|
-| Native | 0.20 | 0.22 | 0.81 | 0.43 | 3.43 | 3.81 | 12 % (9 to 17) |
-| CUB sort and scan | 0.19 | 0.25 | 0.97 | 0.43 | 3.57 | 3.83 | 15 % (11 to 17) |
-| CPU, 1 thread | 7.7 | 8.7 | 9.2 | 21.4 | 27.0 | 29.0 | all |
-| Native, with transfers | 0.45 | 0.59 | 0.92 | 0.87 | 4.05 | 4.44 | 18 % (15 to 23) |
-| CUB, with transfers | 0.44 | 0.60 | 0.92 | 0.86 | 3.84 | 4.39 | 12 % (3 to 19) |
+| Native | 0.19 | 0.21 | 0.65 | 0.42 | 0.77 | 5.07 | 7 % (0 to 17) |
+| CUB sort and scan | 0.18 | 0.20 | 0.75 | 0.42 | 4.48 | 5.08 | 15 % (0 to 24) |
+| CPU, 1 thread | 7.8 | 8.6 | 8.8 | 14.2 | 27.1 | 28.6 | all |
+| Native, with transfers | 0.43 | 0.58 | 0.79 | 0.86 | 5.24 | 5.59 | 16 % (9 to 26) |
+| CUB, with transfers | 0.43 | 0.59 | 0.80 | 0.85 | 2.61 | 5.54 | 16 % (4 to 32) |
 
 The last column has the range of the 5 processes. At 10 Hz, the frames form two groups: most are fast, and some wait for a stall of
-the GPU. The size of the slow group changes from process to process, so these data show no difference between native and CUB there.
-With transfers, a frame starts and ends in pinned host memory.
+the GPU. The size of the slow group changes from process to process, and so does the p99. These data show no difference between native
+and CUB there. With transfers, a frame starts and ends in pinned host memory.
 
-### Why is the tail at 10 Hz 16 times longer?
+### Why is the tail at 10 Hz so long?
 
 ![Stalls on a 20 ms grid, stall probability against the pause, and the effect of eight conditions](docs/images/stalls.svg)
 
@@ -293,23 +329,23 @@ with a stall longer than 0.8 ms. The bars show one standard error. (c) The voxel
 
 The median and the tail have different causes, and I tested one condition at a time.
 
-**The tail comes from stalls of the GPU.** Sometimes the GPU does not answer for up to 4 ms. The
-stalls end on a 20 ms grid: 81 to 99 % of them are within 0.5 ms of one phase, in each process with more than 20 stalls.
+**The tail comes from stalls of the GPU.** Sometimes the GPU does not answer for up to 5 ms. The
+stalls end on a 20 ms grid: 56 to 86 % of them are within 0.5 ms of one phase, in each process with more than 20 stalls.
 
-- *The GPU must be idle first.* In 1.8 million runs with pauses below 0.2 ms, there was no stall. After a pause of 4 ms or
-  more, approximately 10 % of the runs had one.
-- *A small kernel each 1 ms removes most of the tail.* 7 of 1,500 frames took longer than 1 ms, against 164 in the baseline.
-  With a host that also does not sleep, no frame of 1,500 did, and the p50 went back to 0.19 ms.
+- *The GPU must be idle first.* In 1.8 million runs with pauses below 0.2 ms, there was 1 stall. After a pause of 4 ms or
+  more, 8 to 18 % of the runs had one.
+- *A small kernel each 1 ms removes most of the tail.* None of 1,500 frames took longer than 1 ms, against 229 in the baseline.
+  With a host that also does not sleep, the p50 went back to 0.19 ms.
 - *The host is not the cause.* The tail stays with a blocking wait, with a host that does not sleep, and with all CPUs busy.
 - *No change of the performance state was seen.* The driver reported the same state (P4) and the same memory clock before and
-  after each of 122 slow frames. A change during a frame would not be visible.
+  after each of 94 slow frames. A change during a frame would not be visible.
 - *The stalls come and go.* In some processes of 30 s, almost no frame was slow.
 
 **A fixed period can hide the tail.** With exactly 100 ms between frames, the phase to the 20 ms grid stays constant.
-In five processes, 0, 0, 95, 96 and 0 % of the frames took longer than 1 ms. For this reason, the benchmark adds a random delay of 0 to
+In five processes, 0, 0, 96, 0 and 0 % of the frames took longer than 1 ms. For this reason, the benchmark adds a random delay of 0 to
 20 ms to each frame.
 
-**The p50 is 2.2 times longer, mostly because the GPU was idle.** The small kernel alone decreases it from 0.43 to 0.26 ms.
+**The p50 is 2.2 times longer, mostly because the GPU was idle.** The small kernel alone decreases it from 0.43 to 0.25 ms.
 A host that does not sleep, alone, decreases it to 0.39 ms. Both together give the time of the tight loop. I did not find which part of the GPU becomes slow.
 
 **Not known:** what the GPU or its driver does each 20 ms. A desktop compositor and a browser had the GPU open during all
@@ -349,7 +385,7 @@ latency percentiles at the sensor rate.
 
 - Scan and compaction: D. Merrill and M. Garland, [Single-pass Parallel Prefix Scan with Decoupled Look-back](https://research.nvidia.com/publication/2016-03_single-pass-parallel-prefix-scan-decoupled-look-back).
 - Sort: A. Adinets and D. Merrill, [Onesweep](https://arxiv.org/abs/2206.01784).
-- Ground: M. Fischler and R. Bolles, Random Sample Consensus, 1981. The score with the points below the plane is my change.
+- Ground: M. Fischler and R. Bolles, Random Sample Consensus, 1981. The score with the points below the plane is my change. The idea of rings and sectors is from H. Lim, M. Oh and H. Myung, [Patchwork](https://arxiv.org/abs/2108.05560), RA-L 2021. I did not compare with their program.
 - Grid: S. Green, [Particle Simulation using CUDA](https://developer.download.nvidia.com/assets/cuda/files/particles.pdf).
 - Components: J. Jaiganesh and M. Burtscher, [ECL-CC](https://userweb.cs.txstate.edu/~burtscher/research/ECL-CC/), HPDC 2018.
 - Boxes: X. Zhang et al., Efficient L-Shape Fitting for Vehicle Detection Using Laser Scanners, IV 2017. I count points near the border, a simpler form of their closeness score.

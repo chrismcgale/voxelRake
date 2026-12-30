@@ -19,7 +19,8 @@ bool same_points(const std::vector<Point4>& a, const std::vector<Point4>& b) {
 bool same_result(const RegistrationResult& a, const RegistrationResult& b) {
     return a.map_from_sensor.rotation == b.map_from_sensor.rotation &&
            a.map_from_sensor.translation == b.map_from_sensor.translation &&
-           a.iterations == b.iterations && a.matches == b.matches && a.converged == b.converged;
+           a.iterations == b.iterations && a.matches == b.matches && a.misfit == b.misfit &&
+           a.converged == b.converged;
 }
 
 struct Scan {

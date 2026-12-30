@@ -1,0 +1,23 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.4"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "voxelrake"
+version = "0.1.0"
+description = "LiDAR voxel filter, object detector and odometry in CUDA"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[tool.scikit-build]
+wheel.packages = ["python/voxelrake"]
+build.targets = ["voxelrake_python"]
+
+[tool.scikit-build.cmake.define]
+VR_PYTHON = "ON"
+VR_TESTS = "OFF"
+VR_TOOLS = "OFF"
+VR_CUB = "OFF"
+VR_INSTALL = "OFF"

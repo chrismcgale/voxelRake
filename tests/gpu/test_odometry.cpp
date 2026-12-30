@@ -13,9 +13,10 @@ namespace {
 bool same_result(const OdometryResult& a, const OdometryResult& b) {
     return a.map_from_sensor.rotation == b.map_from_sensor.rotation &&
            a.map_from_sensor.translation == b.map_from_sensor.translation &&
-           a.tracked == b.tracked && a.map_voxels == b.map_voxels &&
-           a.registration.iterations == b.registration.iterations &&
-           a.registration.matches == b.registration.matches && a.voxels.voxels == b.voxels.voxels &&
+           a.tracked == b.tracked && a.coarse == b.coarse && a.restarted == b.restarted &&
+           a.map_voxels == b.map_voxels && a.registration.iterations == b.registration.iterations &&
+           a.registration.matches == b.registration.matches &&
+           a.registration.misfit == b.registration.misfit && a.voxels.voxels == b.voxels.voxels &&
            a.voxels.non_finite == b.voxels.non_finite;
 }
 
@@ -54,6 +55,33 @@ TEST_CASE("the odometry has the same bits on the CPU and on the GPU, and allocat
         CHECK(same_bytes(reference.points(), to_host(odometry.points())));
         CHECK(same_bytes(reference.normals(), to_host(odometry.normals())));
     }
+}
+
+TEST_CASE("the search and the restart have the same bits on the CPU and on the GPU") {
+    const Stream stream;
+    Odometry odometry({}, {50000, 50000, 50000});
+    cpu::Odometry reference({});
+    int coarse = 0;
+    int restarted = 0;
+    // A fast start, then a jump to another place.
+    for (int k = 0; k < 9; ++k) {
+        const double place = k < 4 ? k * 0.25 : 20 + k * 0.1;
+        const MovingScan scan = moving_scan(place, 40000, k + 1);
+        const auto points = to_device(scan.points);
+        const auto times = to_device(scan.times);
+        OdometryResult expected;
+        OdometryResult result;
+        REQUIRE(reference.run(scan.points, scan.times, k * 0.25, expected).ok());
+        const auto allocations = detail::allocation_count();
+        REQUIRE(odometry.run(points.span(), times.span(), k * 0.25, stream.get(), result).ok());
+        CHECK(detail::allocation_count() == allocations);
+        CAPTURE(k);
+        CHECK(same_result(expected, result));
+        coarse += result.coarse;
+        restarted += result.restarted;
+    }
+    CHECK(coarse >= 1);
+    CHECK(restarted >= 1);
 }
 
 TEST_CASE("the odometry reports each limit") {

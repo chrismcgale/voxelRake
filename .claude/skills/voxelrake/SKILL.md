@@ -56,6 +56,8 @@ Other presets: `host` (no CUDA), `host-sanitize`, `no-cub`, `all-archs` (compile
 - `ground.cu`, `clusters.cu`, `boxes.cu`, `object_detector.cpp`: the stages of the detector.
 - `registration.cu`, `odometry.cu`: normals, map of Gaussian voxels, Gauss-Newton sums, deskew. The
   host solves the 6 x 6 system and holds the motion model, so both backends use the same code there.
+- `src/common/odometry_flow.hpp`: the decisions of the odometry (search, loss, restart), one template
+  for both backends.
 - `src/cuda/work.cuh`: all launches, fills and copies. It returns the error of its own calls.
 - `src/cub/`: the same operations through CUB. Only the tests and the benchmark use it.
 - `src/cpu/`, `include/voxelrake/cpu_*.hpp`: the CPU reference.
@@ -88,6 +90,32 @@ and this skill directory.
 
 Newest first.
 
+- The patches on 6,000 weather scans: wrong ground height at 3.5, 4.2 and 5.6 % of the places (sun, snow,
+  rain), with one plane 5.9, 7.8 and 9.2 %. The snow and rain drives had no part in the design. CPU and
+  GPU are identical on 151 of these scans (detector) and 150 (odometry).
+- Not added: a second clustering with a smaller radius for small clusters, to separate people who walk
+  together. On the 14 design scans the best of 13 variants found 275 of 323 people, before 263, and it
+  also split approximately 160 other clusters. The prototype was in Python, and no code stays.
+- Drift of the odometry on 2,000 dry scans (1.8 km): 18 of the 20 m at the end are vertical. The length
+  of the path is correct within 0.1 %. An inertial sensor or a loop closure would correct this.
+- Added install and export targets (`find_package(voxelrake)`), with a test that uses the installed files.
+- Added the Python module (nanobind, option `VR_PYTHON`). The GIL is free during a run, and each object
+  has a mutex. `pyproject.toml` uses scikit-build-core, and `pip install .` was never run.
+- The Python tests found an error of the registration: each point looked only in its own voxel, so a
+  wall that moved across a border had no effect. In a synthetic scene the first step was wrong by
+  0.44 m with `tracked = true`. Now a point in an empty voxel looks in up to three adjacent voxels.
+  On 1,500 dry scans: 0.484 %, before 0.475 %. With each fifth of them: 3 of 300 lost, before 18.
+  Option: `RegistrationConfig::use_adjacent`.
+- The ground gets 112 patches (7 rings, 16 sectors) after the plane. Cars with a ground error above
+  0.3 m at 60 to 80 m: 12 %, before 40 %. Objects found: 85.0 %, before 83.3 % (86 scans). A height
+  grid with bilinear interpolation was worse on the 14 design scans. The time is not measured.
+- Added a search with 4 m voxels and a new map after three lost scans. A loss is now visible: the
+  misfit counts points without a voxel and points with a large error. A limit on the number of
+  matches alone did not find wrong poses.
+- Start step of 4.3 m: 0 of 24 scans lost, before 21. Each fourth scan failed until the search in adjacent voxels.
+- The synthetic street had poles at equal distances of 8 m. A step of one half period had two
+  solutions, so the poles are now at irregular distances.
+- The odometry times of the night run of 2026-12-30 are for the version without this search.
 - Weather benchmark: 2,000 scans each in sun, snow and rain on the same road. The odometry lost no scan. The
   ground plane fails at the same places in all three drives. Compare places, not scans: 147 of the 365
   bad rain scans were one stop of the car. `tools/weather_places.py` does this.
@@ -95,7 +123,6 @@ Newest first.
   70 scans. A change of the leaf sizes there changes the error only a little.
 - The first scan has no known motion and was distorted in the map: this gave an error of 0.13 m in a
   synthetic test. Now the second scan starts a new map after its deskew.
-- Known limit: the odometry fails if the first two scans are 4.3 m apart, and it does not recover from a loss.
 - An independent review found 10 points. Corrected: old CUDA errors of the user, partial output after
   `kCapacity`, overlapping buffers, use with `add_subdirectory`, GPU tests in the CI build, claims in the README.
 - Added the detector: ground plane, clusters, boxes. The settings come from 14 labelled scans, and

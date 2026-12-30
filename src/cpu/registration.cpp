@@ -99,10 +99,15 @@ bool is_small(const Twist& step, const RegistrationConfig& config) {
            length(step.translation) <= config.translation_tolerance;
 }
 
-bool next_iteration(const NormalEquations& equations, const RegistrationConfig& config,
-                    RegistrationResult& result) {
+bool next_iteration(const NormalEquations& equations, std::uint32_t points,
+                    const RegistrationConfig& config, RegistrationResult& result) {
     ++result.iterations;
     result.matches = static_cast<std::uint32_t>(equations.terms[kEquationTerms - 1]);
+    if (points != 0) {
+        const double cost = static_cast<double>(equations.terms[kEquationTerms - 2]) /
+                            static_cast<double>(kEquationSteps) / config.kernel;
+        result.misfit = (cost + (points - result.matches)) / points;
+    }
     Twist step;
     if (result.matches < config.min_matches ||
         !gauss_newton_step(equations, result.map_from_sensor, step)) {
@@ -204,7 +209,11 @@ Status GaussianMap::align(std::span<const Point4> points, std::span<const Point4
                 continue;
             }
             const Point4 q = detail::rotate(pose, points[i]);
-            const auto voxel = voxels_.find(detail::locate(q, pose.t, config_).key);
+            const detail::MapPoint where = detail::locate(q, pose.t, config_);
+            auto voxel = voxels_.find(where.key);
+            for (int rank = 0; config.use_adjacent && voxel == voxels_.end() && rank < 3; ++rank) {
+                voxel = voxels_.find(detail::adjacent_key(where, rank, config_));
+            }
             if (voxel == voxels_.end()) {
                 continue;
             }
@@ -217,7 +226,8 @@ Status GaussianMap::align(std::span<const Point4> points, std::span<const Point4
                 sum.terms[t] += one.terms[t];
             }
         }
-        if (!detail::next_iteration(sum, config, result)) {
+        if (!detail::next_iteration(sum, static_cast<std::uint32_t>(points.size()), config,
+                                    result)) {
             break;
         }
     }

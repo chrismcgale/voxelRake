@@ -18,8 +18,12 @@ Status ObjectDetector::run(DeviceSpan<const Point4> scan, const DetectorConfig& 
     if (status.ok()) {
         status = ground_.fit(filter_.centroids(), config.ground, stream, stats.ground);
     }
+    if (status.ok() && config.ground_patches) {
+        status = ground_.fit_patches(filter_.centroids(), stats.ground, config.ground, stream,
+                                     stats.patches);
+    }
     if (status.ok() && stats.ground.inliers != 0) {
-        status = ground_.select(filter_.centroids(), stats.ground, config.min_height,
+        status = ground_.select(filter_.centroids(), stats.ground, stats.patches, config.min_height,
                                 config.max_height, stream);
     }
     if (!status.ok()) {

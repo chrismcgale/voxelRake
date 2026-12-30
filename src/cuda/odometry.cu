@@ -2,7 +2,9 @@
 
 #include <cmath>
 
-#include "../common/odometry_math.hpp"
+#include "../common/odometry_flow.hpp"
+#include "voxelrake/gaussian_map.hpp"
+#include "voxelrake/voxel_filter.hpp"
 #include "work.cuh"
 
 namespace voxelrake {
@@ -22,34 +24,92 @@ __global__ void deskew_kernel(const Point4* scan, const float* times, std::uint3
 }  // namespace
 }  // namespace detail
 
-Odometry::Odometry(const OdometryConfig& config, const OdometryLimits& limits)
-    : config_(config),
-      limits_(limits),
-      host_table_(1),
-      table_(1),
-      deskewed_(limits.max_points),
-      filter_({limits.max_points, limits.max_voxels}),
-      normals_(limits.max_voxels),
-      map_(config.map, {limits.max_map_voxels}) {
+struct Odometry::State {
+    State(const OdometryConfig& c, const OdometryLimits& l)
+        : config(c),
+          limits(l),
+          host_table(1),
+          table(1),
+          deskewed(l.max_points),
+          kept_points(l.max_voxels),
+          kept_normals(l.max_voxels),
+          filter({l.max_points, l.max_voxels}),
+          normal_finder(l.max_voxels),
+          map(c.map, {l.max_map_voxels}),
+          coarse_map({c.coarse_leaf, c.map.axis_bits}, {l.max_voxels}) {}
+
+    DeviceSpan<const Point4> points() const { return filter.centroids(); }
+    DeviceSpan<const Point4> normals() const { return normal_finder.normals(); }
+
+    Status prepare(const detail::MotionTable& motion, VoxelStats& stats) {
+        detail::Work work(stream);
+        work.upload(table.data(), host_table.data(), motion);
+        work.launch(detail::blocks_for(scan.size, detail::kThreads), detail::deskew_kernel,
+                    scan.data, times.size == 0 ? nullptr : times.data, scan.size, table.data(),
+                    detail::table_scale(config), config.min_range, config.max_range,
+                    deskewed.data());
+        if (!work.ok()) {
+            return work.status();
+        }
+        const Status status = filter.run(deskewed.first(scan.size), config.voxel, stream, stats);
+        return status.ok() ? normal_finder.run(points(), config.normals, stream) : status;
+    }
+    Status align(const Pose& guess, RegistrationResult& result) {
+        return map.align(points(), normals(), guess, config.registration, stream, result);
+    }
+    Status align_coarse(const Pose& guess, RegistrationResult& result) {
+        Status status = coarse_map.clear(stream);
+        if (status.ok()) {
+            status = coarse_map.insert(kept_points.first(kept), kept_normals.first(kept), kept_pose,
+                                       stream);
+        }
+        return status.ok() ? coarse_map.align(points(), normals(), guess, config.registration,
+                                              stream, result)
+                           : status;
+    }
+    Status insert(const Pose& pose) { return map.insert(points(), normals(), pose, stream); }
+    Status remove_far(const Vector3& position) {
+        return map.remove_far(position, config.map_range, stream);
+    }
+    Status clear_map() { return map.clear(stream); }
+    Status keep(const Pose& pose) {
+        detail::Work work(stream);
+        work.copy(kept_points.data(), points().data, points().size);
+        work.copy(kept_normals.data(), normals().data, normals().size);
+        kept = work.ok() ? points().size : 0;
+        kept_pose = pose;
+        return work.status();
+    }
+    std::uint32_t map_size() const { return map.size(); }
+
+    OdometryConfig config;
+    OdometryLimits limits;
+    DeviceSpan<const Point4> scan;
+    DeviceSpan<const float> times;
+    cudaStream_t stream = nullptr;
+    PinnedBuffer<detail::MotionTable> host_table;
+    DeviceBuffer<detail::MotionTable> table;
+    DeviceBuffer<Point4> deskewed, kept_points, kept_normals;
+    std::uint32_t kept = 0;
+    Pose kept_pose;
+    VoxelFilter filter;
+    NormalFinder normal_finder;
+    GaussianMap map, coarse_map;
+    detail::OdometryFlow<State> flow;
+};
+
+Odometry::Odometry(const OdometryConfig& config, const OdometryLimits& limits) {
     if (!is_valid(config)) {
         throw std::invalid_argument("the odometry configuration is not valid");
     }
+    state_ = std::make_unique<State>(config, limits);
 }
+Odometry::~Odometry() = default;
+Odometry::Odometry(Odometry&&) noexcept = default;
+Odometry& Odometry::operator=(Odometry&&) noexcept = default;
 
-Status Odometry::prepare(DeviceSpan<const Point4> scan, DeviceSpan<const float> times,
-                         cudaStream_t stream, VoxelStats& stats) noexcept {
-    detail::Work work(stream);
-    work.upload(table_.data(), host_table_.data(), motion_.table(config_.point_time));
-    work.launch(detail::blocks_for(scan.size, detail::kThreads), detail::deskew_kernel, scan.data,
-                times.size == 0 ? nullptr : times.data, scan.size, table_.data(),
-                detail::table_scale(config_), config_.min_range, config_.max_range,
-                deskewed_.data());
-    if (!work.ok()) {
-        return work.status();
-    }
-    const Status status = filter_.run(deskewed_.first(scan.size), config_.voxel, stream, stats);
-    return status.ok() ? normals_.run(points(), config_.normals, stream) : status;
-}
+DeviceSpan<const Point4> Odometry::points() const { return state_->points(); }
+DeviceSpan<const Point4> Odometry::normals() const { return state_->normals(); }
 
 Status Odometry::run(DeviceSpan<const Point4> scan, DeviceSpan<const float> times, double time,
                      cudaStream_t stream, OdometryResult& result) noexcept {
@@ -58,43 +118,13 @@ Status Odometry::run(DeviceSpan<const Point4> scan, DeviceSpan<const float> time
         (times.size != 0 && (times.data == nullptr || times.size != scan.size))) {
         return Status::invalid_argument();
     }
-    if (scan.size > limits_.max_points) {
+    if (scan.size > state_->limits.max_points) {
         return Status::capacity(scan.size);
     }
-    Status status = prepare(scan, times, stream, result.voxels);
-    if (!status.ok()) {
-        return status;
-    }
-    result.map_from_sensor = motion_.predict(time);
-    result.tracked = true;
-    if (motion_.started()) {
-        status = map_.align(points(), normals(), result.map_from_sensor, config_.registration,
-                            stream, result.registration);
-        result.tracked = result.registration.converged;
-        if (result.tracked) {
-            result.map_from_sensor = result.registration.map_from_sensor;
-        }
-    }
-    if (!status.ok()) {
-        return status;
-    }
-    const bool restart = motion_.started() && !motion_.has_motion() && result.tracked;
-    motion_.update(result.map_from_sensor, time, result.tracked);
-    if (restart) {
-        VoxelStats stats;
-        status = prepare(scan, times, stream, stats);
-        if (status.ok()) {
-            status = map_.clear(stream);
-        }
-    }
-    if (status.ok() && result.tracked) {
-        status = map_.insert(points(), normals(), result.map_from_sensor, stream);
-    }
-    if (status.ok() && result.tracked) {
-        status = map_.remove_far(result.map_from_sensor.translation, config_.map_range, stream);
-    }
-    result.map_voxels = map_.size();
-    return status;
+    state_->scan = scan;
+    state_->times = times;
+    state_->stream = stream;
+    return state_->flow.run(*state_, state_->config, time, result);
 }
 
 }  // namespace voxelrake

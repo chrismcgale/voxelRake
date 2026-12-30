@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from ground import ground_height
 from ply import positions, read_ply
 
 DESIGN = range(0, 79, 6)  # positions in the sorted list of scans
@@ -52,13 +53,12 @@ def score_scan(record: dict, points_dir: Path) -> list[dict]:
     points, labels = positions(vertices), vertices["label"]
     clustered = labels != 0xFFFFFFFF
     sizes = np.bincount(labels[clustered], minlength=len(record["boxes"]))
-    nx, ny, nz, d = record["ground"]
     rows = []
     for kind, box in read_labels(scan.with_suffix(".txt")):
         row = {"scan": scan.stem, "kind": kind, "range": float(np.hypot(box[3], box[4]))}
-        # Height of the plane below the bottom of the box: positive if the plane is too low.
+        # Height of the ground below the bottom of the box: positive if the ground is too low.
         bottom = box[5] - box[2] / 2
-        row["ground_error"] = float(nx * box[3] + ny * box[4] + nz * bottom + d)
+        row["ground_error"] = float(ground_height(record, np.array([[box[3], box[4], bottom]]))[0])
         inside = in_box(points, box)
         row["points"] = int(inside.sum())
         shared = np.bincount(labels[inside & clustered], minlength=len(sizes))

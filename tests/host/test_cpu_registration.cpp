@@ -1,6 +1,9 @@
+#include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <random>
 
+#include "../../src/common/registration_math.hpp"
 #include "planes.hpp"
 #include "street.hpp"
 #include "voxelrake/cpu_registration.hpp"
@@ -135,4 +138,57 @@ TEST_CASE("the map forgets only the voxels that are far away") {
     CHECK(map.size() == 200);
     map.remove_far({0.5, 0.5, 0.5}, 10.0);
     CHECK(map.size() == 21);
+}
+
+TEST_CASE("a point in an empty voxel uses the nearest adjacent voxel") {
+    const MapConfig config{1.0F, 10};
+    const auto cell = [&](float x, float y, float z, int rank) {
+        const double origin[3] = {0, 0, 0};
+        const Cell c = cell_of_key(
+            detail::adjacent_key(detail::locate({x, y, z, 0}, origin, config), rank, config),
+            config.axis_bits);
+        return std::array<int, 3>{c.x, c.y, c.z};
+    };
+    // Distances to the borders: 0.2 (x, down), 0.1 (y, up), 0.4 (z, down).
+    CHECK(cell(5.2F, -3.1F, 0.4F, 0) == std::array{5, -3, 0});
+    CHECK(cell(5.2F, -3.1F, 0.4F, 1) == std::array{4, -4, 0});
+    CHECK(cell(5.2F, -3.1F, 0.4F, 2) == std::array{5, -4, -1});
+    // Equal distances: x, then y, then z.
+    CHECK(cell(0.25F, 0.25F, 0.75F, 0) == std::array{-1, 0, 0});
+    CHECK(cell(0.25F, 0.25F, 0.75F, 1) == std::array{0, -1, 0});
+    CHECK(cell(0.25F, 0.25F, 0.75F, 2) == std::array{0, 0, 1});
+    // The border of the map range, and a point out of the range.
+    const double origin[3] = {0, 0, 0};
+    const auto edge = detail::locate({511.9F, 0.5F, 0.5F, 0}, origin, config);
+    CHECK(edge.key != kRejectedKey);
+    CHECK(detail::adjacent_key(edge, 0, config) == kRejectedKey);
+    const auto out = detail::locate({513, 0, 0, 0}, origin, config);
+    CHECK(detail::adjacent_key(out, 0, config) == kRejectedKey);
+}
+
+TEST_CASE("the registration finds a wall that moves across a voxel border") {
+    // Only the wall at x = 20.3 m holds the x direction. A step of 0.5 m puts it into empty voxels.
+    std::mt19937_64 random(5);
+    std::uniform_real_distribution<float> wide(-30, 30), side(-9, 9), high(-1.7F, 4);
+    std::vector<Point4> first;
+    for (int i = 0; i < 20000; ++i) {
+        first.push_back({wide(random), wide(random), -1.7F, 0});
+        first.push_back({wide(random), 8.3F, high(random), 0});
+        first.push_back({20.3F, side(random), high(random), 0});
+    }
+    std::vector<Point4> second = first;
+    for (Point4& p : second) {
+        p.x -= 0.5F;
+    }
+    std::vector<Point4> first_normals, second_normals;
+    REQUIRE(cpu::find_normals(first, {}, first_normals).ok());
+    REQUIRE(cpu::find_normals(second, {}, second_normals).ok());
+    cpu::GaussianMap map({});
+    REQUIRE(map.insert(first, first_normals, {}).ok());
+    for (const bool use_adjacent : {true, false}) {
+        RegistrationResult result;
+        REQUIRE(map.align(second, second_normals, {}, {.use_adjacent = use_adjacent}, result).ok());
+        CAPTURE(use_adjacent, result.map_from_sensor.translation[0]);
+        CHECK((std::fabs(result.map_from_sensor.translation[0] - 0.5) < 0.01) == use_adjacent);
+    }
 }
