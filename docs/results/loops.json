@@ -1,0 +1,219 @@
+{
+ "input": "three Boreas drives, 2,000 scans each; the limits of the mapper come from sun and snow",
+ "runs": {
+  "sun-snow": {
+   "drives": [
+    "sun",
+    "snow"
+   ],
+   "scans": 4000,
+   "reference_keyframes": 649,
+   "possible": 324,
+   "checked": 1572,
+   "aligned": 116,
+   "aligned_wrong": 0,
+   "used": 116,
+   "used_wrong": 0,
+   "used_wrong_with_weight": 0,
+   "keyframes_with_loop": 91,
+   "worst_used_error_m": 0.198,
+   "median_used_error_m": 0.14,
+   "scans_in_first_part": [
+    2000,
+    2000
+   ],
+   "path_error_m": {
+    "0": {
+     "median": 4.95,
+     "end": 18.59
+    },
+    "1": {
+     "median": 3.83,
+     "end": 18.79
+    }
+   },
+   "between_drives_m": {
+    "0-1": {
+     "before": {
+      "median": 2.44,
+      "max": 11.11,
+      "scans": 1999
+     },
+     "after": {
+      "median": 0.12,
+      "max": 0.37,
+      "scans": 1999
+     }
+    }
+   }
+  },
+  "sun-rain": {
+   "drives": [
+    "sun",
+    "rain"
+   ],
+   "scans": 4000,
+   "reference_keyframes": 640,
+   "possible": 306,
+   "checked": 749,
+   "aligned": 475,
+   "aligned_wrong": 0,
+   "used": 475,
+   "used_wrong": 0,
+   "used_wrong_with_weight": 0,
+   "keyframes_with_loop": 295,
+   "worst_used_error_m": 0.189,
+   "median_used_error_m": 0.045,
+   "scans_in_first_part": [
+    2000,
+    2000
+   ],
+   "path_error_m": {
+    "0": {
+     "median": 4.82,
+     "end": 18.62
+    },
+    "1": {
+     "median": 7.64,
+     "end": 19.78
+    }
+   },
+   "between_drives_m": {
+    "0-1": {
+     "before": {
+      "median": 1.69,
+      "max": 5.56,
+      "scans": 1948
+     },
+     "after": {
+      "median": 0.04,
+      "max": 0.23,
+      "scans": 1948
+     }
+    }
+   }
+  },
+  "snow-rain": {
+   "drives": [
+    "snow",
+    "rain"
+   ],
+   "scans": 4000,
+   "reference_keyframes": 639,
+   "possible": 307,
+   "checked": 1440,
+   "aligned": 292,
+   "aligned_wrong": 0,
+   "used": 292,
+   "used_wrong": 0,
+   "used_wrong_with_weight": 0,
+   "keyframes_with_loop": 192,
+   "worst_used_error_m": 0.196,
+   "median_used_error_m": 0.091,
+   "scans_in_first_part": [
+    2000,
+    2000
+   ],
+   "path_error_m": {
+    "0": {
+     "median": 2.84,
+     "end": 16.19
+    },
+    "1": {
+     "median": 6.98,
+     "end": 17.01
+    }
+   },
+   "between_drives_m": {
+    "0-1": {
+     "before": {
+      "median": 2.65,
+      "max": 6.25,
+      "scans": 1958
+     },
+     "after": {
+      "median": 0.08,
+      "max": 0.22,
+      "scans": 1958
+     }
+    }
+   }
+  },
+  "all": {
+   "drives": [
+    "sun",
+    "snow",
+    "rain"
+   ],
+   "scans": 6000,
+   "reference_keyframes": 964,
+   "possible": 631,
+   "checked": 2719,
+   "aligned": 883,
+   "aligned_wrong": 0,
+   "used": 883,
+   "used_wrong": 0,
+   "used_wrong_with_weight": 0,
+   "keyframes_with_loop": 395,
+   "worst_used_error_m": 0.198,
+   "median_used_error_m": 0.064,
+   "scans_in_first_part": [
+    2000,
+    2000,
+    2000
+   ],
+   "path_error_m": {
+    "0": {
+     "median": 4.8,
+     "end": 18.16
+    },
+    "1": {
+     "median": 3.72,
+     "end": 18.36
+    },
+    "2": {
+     "median": 7.68,
+     "end": 19.3
+    }
+   },
+   "between_drives_m": {
+    "0-1": {
+     "before": {
+      "median": 2.44,
+      "max": 11.11,
+      "scans": 1999
+     },
+     "after": {
+      "median": 0.12,
+      "max": 0.36,
+      "scans": 1999
+     }
+    },
+    "0-2": {
+     "before": {
+      "median": 1.69,
+      "max": 5.56,
+      "scans": 1948
+     },
+     "after": {
+      "median": 0.04,
+      "max": 0.23,
+      "scans": 1948
+     }
+    },
+    "1-2": {
+     "before": {
+      "median": 2.65,
+      "max": 6.25,
+      "scans": 1958
+     },
+     "after": {
+      "median": 0.08,
+      "max": 0.22,
+      "scans": 1958
+     }
+    }
+   }
+  }
+ }
+}

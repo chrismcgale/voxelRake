@@ -6,9 +6,13 @@
 loops   A loop is wrong if its pose differs from the reference by more than 1 m or 3 degrees.
         `possible` is the number of keyframes with an earlier place within 10 m that the mapper can
         use as a loop.
-drives  The end of each drive has the largest drift. The score puts the first scan of drive 1 on its
-        reference pose, and compares all scans of the first part with the reference.
---limits prints the correct and wrong loops for a grid of limits, from a run with --max-misfit 0.
+path    The first scan of drive 1 goes on its reference pose. All scans of the first part are then
+        compared with the reference.
+between_drives   How well two drives agree at the same place. `before` uses only the odometry, with
+        the first scan of each drive on its reference pose. `after` is the map of the mapper, which
+        gets no reference pose.
+--limits prints the correct and wrong loops for a grid of limits, from a run with --max-misfit 0. It
+        also counts alignments that did not converge. The mapper does not use those.
 """
 
 import argparse
@@ -88,13 +92,22 @@ def path_errors(scans, truth, key: str) -> dict[int, np.ndarray]:
     return {k: np.array(v) for k, v in errors.items()}
 
 
-def between_drives(scans, truth, key: str, one: int, other: int) -> np.ndarray:
-    """How far apart the map puts the scans of two drives that were at the same place.
+def odometry_poses(scans, truth) -> list[np.ndarray]:
+    """The odometry, with the first scan of each drive on its reference pose."""
+    start = {}
+    for scan, expected in zip(scans, truth, strict=True):
+        if scan["drive"] not in start:
+            start[scan["drive"]] = expected @ np.linalg.inv(matrix(scan["odometry"]))
+    return [start[s["drive"]] @ matrix(s["odometry"]) for s in scans]
 
-    For each scan of `other`, the nearest scan of `one` gives a relative position, in the map and in
-    the reference. The value is the difference of the two, in metres."""
+
+def between_drives(scans, truth, poses, one: int, other: int) -> np.ndarray:
+    """For each scan of `other`, the nearest scan of `one` gives a relative position, in `poses` and
+    in the reference. The value is the distance between the two, in metres."""
     a = [i for i, s in enumerate(scans) if s["drive"] == one and s["part"] == scans[0]["part"]]
     b = [i for i, s in enumerate(scans) if s["drive"] == other and s["part"] == scans[0]["part"]]
+    if not a or not b:
+        return np.array([])
     places = np.array([truth[i][:3, 3] for i in a])
     out = []
     for i in b:
@@ -102,7 +115,7 @@ def between_drives(scans, truth, key: str, one: int, other: int) -> np.ndarray:
         j = a[int(distance.argmin())]
         if distance.min() < NEAR:
             expected = np.linalg.inv(truth[j]) @ truth[i]
-            got = np.linalg.inv(matrix(scans[j][key])) @ matrix(scans[i][key])
+            got = np.linalg.inv(poses[j]) @ poses[i]
             out.append(np.linalg.norm(got[:3, 3] - expected[:3, 3]))
     return np.array(out)
 
@@ -118,9 +131,7 @@ def main() -> None:
         for place in (0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 1.0):
             row = []
             for misfit in (0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 1.0):
-                kept = [
-                    x for x in loops if x["place_distance"] <= place and x["misfit"] <= misfit
-                ]
+                kept = [x for x in loops if x["place_distance"] <= place and x["misfit"] <= misfit]
                 wrong = sum(x["wrong"] for x in kept)
                 row.append(f"{len(kept) - wrong:4d}/{wrong:<4d}")
             print(f"{place:5.2f} ", " ".join(row))
@@ -151,15 +162,17 @@ def main() -> None:
         },
         "between_drives_m": {},
     }
+    maps = {"before": odometry_poses(scans, truth), "after": [matrix(x["pose"]) for x in scans]}
     for other in range(1, drives):
         for one in range(other):
-            e = between_drives(scans, truth, "pose", one, other)
-            if len(e):
-                result["between_drives_m"][f"{one}-{other}"] = {
-                    "median": round(float(np.median(e)), 2),
-                    "max": round(float(e.max()), 2),
-                    "scans": len(e),
-                }
+            for name, poses in maps.items():
+                e = between_drives(scans, truth, poses, one, other)
+                if len(e):
+                    result["between_drives_m"].setdefault(f"{one}-{other}", {})[name] = {
+                        "median": round(float(np.median(e)), 2),
+                        "max": round(float(e.max()), 2),
+                        "scans": len(e),
+                    }
     print(json.dumps(result, indent=1))
 
 
