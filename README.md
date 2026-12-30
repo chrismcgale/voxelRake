@@ -331,9 +331,10 @@ I compared the map with the GNSS and inertial reference of Boreas. The table sho
 
 - **The limits come from sun and snow only.** The rain drive had no part in them. A loop is wrong if its error is more than 1 m or 3 degrees.
 - **The margin is small.** The mapper accepts an error value of up to 0.24. In sun and snow, the smallest value of a wrong place was 0.25.
+  Of the 2,719 candidates in a run with all three drives, 1,472 were more than 20 m from the correct place, and it accepted none.
 - **Many loops stay unfound.** In sun and snow, 91 of 324 keyframes near an earlier place got a loop.
-- **The error against the reference stays.** At the end of 1.8 km it is still 18 to 19 m, mostly vertical. The drives have a similar
-  drift, and a loop between them cannot show it.
+- **The error against the reference stays.** At the end of 1.8 km it is still 18 to 19 m, and 13 to 14 m of this is
+  vertical. The drives have a similar drift, and a loop between them cannot show it.
 - **No real drive here returns to its own path.** That test is only synthetic: 1.4 laps of a small town, where the largest error
   decreases from 7.8 to 1.2 m.
 - **Different towns can look the same.** Four synthetic towns with the same roads stay separate, but only because of the limit for the
