@@ -145,9 +145,11 @@ void Node::on_cloud(const sensor_msgs::msg::PointCloud2& message) {
 
 void Node::track(const std_msgs::msg::Header& header) {
     const rclcpp::Time stamp(header.stamp);
+    // From the first scan: seconds since 1970 have too few digits in a double.
+    first_stamp_ = first_stamp_ ? first_stamp_ : stamp;
     voxelrake::OdometryResult result;
     const voxelrake::Status status =
-        engine_->track(cloud_.points, cloud_.times, stamp.seconds(), result);
+        engine_->track(cloud_.points, cloud_.times, (stamp - *first_stamp_).seconds(), result);
     if (!status.ok()) {
         RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "odometry: %s, required %zu",
                               to_string(status.code), status.required);

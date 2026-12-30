@@ -146,6 +146,15 @@ build/release/demo/detect <file.bin> ...                               # one JSO
 build/release/demo/odometry <file.bin> <file.bin> ...                  # consecutive scans, one pose for each
 ```
 
+### ROS 2
+
+The package [`ros/voxelrake_ros`](ros/README.md) has a node for the odometry, the objects and the map. A computer without ROS can build and
+test it in a container:
+
+```bash
+ros/container.sh build
+```
+
 ### Python
 
 The Python module needs [nanobind](https://github.com/wjakob/nanobind) and NumPy. The input is a `float32` array of shape (n, 4). An
@@ -434,7 +443,7 @@ Mature projects do more than this library does now:
 - [sycl_points](https://github.com/fateshelled/sycl_points): filters and registration in SYCL.
 - [cuPCL](https://github.com/NVIDIA-AI-IOT/cuPCL) and [Open3D](https://github.com/isl-org/Open3D): wider toolkits with GPU parts.
 
-I did not measure the others. This library has a smaller goal: readable kernels without ROS, exact repeatability, and
+I did not measure the others. This library has a smaller goal: readable kernels, exact repeatability, and
 latency percentiles at the sensor rate.
 
 ## Credits

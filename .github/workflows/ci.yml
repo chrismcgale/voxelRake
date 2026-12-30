@@ -37,12 +37,27 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: pipx run ruff check tools python demo
-      - run: pipx run ruff format --check tools python demo
+      - run: pipx run ruff check tools python demo ros
+      - run: pipx run ruff format --check tools python demo ros
       - name: Test the weather harness
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install numpy
           /tmp/venv/bin/python tools/test_weather.py
+
+  # The node with the CPU reference. The runner has no CUDA.
+  ros:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths ros --event-handlers console_direct+
+          source install/setup.bash
+          colcon test --base-paths ros --event-handlers console_direct+
+          colcon test-result --verbose
 
   # Compiles all kernels for all supported architectures. The runner has no GPU, so this job runs no
   # kernel. Run the GPU tests on a machine with a GPU: ctest --preset release

@@ -95,6 +95,9 @@ and this skill directory.
 
 Newest first.
 
+- Added a ROS 2 node (`ros/`, `ros/container.sh build`). Traps: the container needs
+  `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, and scans of 5 MB need `LARGE_DATA` and reliable delivery.
+  300 real scans agree with `demo/odometry` within 1 mm, not in bits. The cause is not proved.
 - Added the mapper: place finder, loops, pose graph (`mapper.hpp`, `place_finder.hpp`, `pose_graph.hpp`,
   `device_aligner.hpp`), the program `slam`, and an HTML viewer (`tools/view_map.py`). Three drives: no
   wrong loop, 0.22 to 0.37 m between two drives at worst, before 5.6 to 11.1 m.

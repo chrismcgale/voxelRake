@@ -48,6 +48,7 @@ private:
     Cloud cloud_;
     std::optional<voxelrake::Pose> base_from_sensor_;
     std::optional<std::pair<rclcpp::Time, voxelrake::Pose>> last_;
+    std::optional<rclcpp::Time> first_stamp_;
     std::size_t keyframes_ = 0, published_ = 0;
 
     std::unique_ptr<tf2_ros::Buffer> buffer_;
