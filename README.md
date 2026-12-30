@@ -1,10 +1,8 @@
 # voxelrake
 
 A CUDA and C++20 library that finds the objects in each LiDAR scan and the motion of the sensor between scans. A scan of
-approximately 220,000 points becomes a list of object boxes in 1.6 ms† on a laptop GPU. All kernels are in this repository, from the
+approximately 220,000 points becomes a list of object boxes in 1.4 ms on a laptop GPU. All kernels are in this repository, from the
 prefix scan to the registration. A CPU reference gives the same bits for each stage.
-
-† *Preliminary time from a busy machine. It will be measured again on a quiet machine.*
 
 ![A street of cubes turns pale, the cars, people and poles get colours, and a black box appears around each one](docs/images/objects.webp)
 
@@ -181,7 +179,8 @@ the target `voxelrake::voxelrake`. The tests and the programs are not built with
 ## Results
 
 All results are from one laptop: RTX 5070 Laptop GPU, Core Ultra 9 285H, driver 620.85.02, CUDA 13.5, AC
-power, "balanced" profile. Other programs ran at the same time: the load average was 1.5 to 10, and 16 to 32 for the detector. Each case ran
+power, "balanced" profile. No other test or build ran, and the load average was 2 to 5. CPU turbo boost was off, so the
+CPU times are longer than with boost. Each case ran
 in 5 separate processes in random order. The raw data is in [docs/results](docs/results).
 
 The baselines are [CUB](https://github.com/NVIDIA/cccl), the primitives library from NVIDIA, and one CPU
@@ -198,12 +197,10 @@ cluster also contains other things. Split: no cluster has half of the object. Th
 
 | Full detector, wall time [ms] | Tight loop p50 | 10 Hz p50 | p99 |
 |---|---|---|---|
-| Native, with transfers | 1.6† | 2.1† | to be measured |
-| CPU, 1 thread | 97† | 108† | to be measured |
+| Native, with transfers | 1.4 | 2.0 | 6.3 |
+| CPU, 1 thread | 100 | 100 | 108 |
 
-† Preliminary, and also the bars in panel (a). Other programs used the GPU and the CPU during this study: the medians of the 5 GPU
-processes at 10 Hz go from 1.7 to 29 ms. These times will be measured again on a quiet machine.
-They are for the ground with one plane. The time of the patches is not measured yet.
+These times are for the ground with patches.
 
 **Accuracy.** Boreas has labelled boxes for one dry day. I selected the settings on 14 scans and scored 86 other scans of the same
 drive one time with each ground model. The labels cover 2,918 objects, and the detector found 85 % of them: 92 % of the cars, 92 % of the cyclists and 77 % of the
@@ -243,8 +240,8 @@ GNSS and inertial solution of the dataset.*
 
 | Odometry with transfers, wall time [ms] | p50 | max |
 |---|---|---|
-| Native | to be measured | to be measured |
-| CPU, 1 thread | to be measured | to be measured |
+| Native | 1.4 | 5.2 |
+| CPU, 1 thread | 70 | 85 |
 
 - **The registration agrees with [small_gicp](https://github.com/koide3/small_gicp).** Both libraries got the same points, voxel sizes and first
   guess. The median difference between them is 6 mm and the maximum is 16 mm. Without deskew, each one is approximately
@@ -294,13 +291,13 @@ boreas-2021-04-29-15-55 (rain). (b) shows the share for each 100 m of the road.*
 *Wall time with the wait for the GPU. The points are the median of 5 process medians, and the bars show the
 lowest and the highest process. The sort times contain one copy of the keys. Panel (f): above 1, CUB is faster.*
 
-- At the size of one scan, the native sorts are within 10 % of CUB: 70 against 64 µs for 32-bit keys, and 114
-  against 123 µs for 64-bit keys. The native scan takes 25 µs and the CUB scan takes 20 µs.
+- At the size of one scan, the native sorts are within 10 % of CUB: 67 against 61 µs for 32-bit keys, and 113
+  against 110 µs for 64-bit keys. The native scan takes 23 µs and the CUB scan takes 20 µs.
 - **CUB wins at large sizes.** At one million elements, its sorts are 1.3 to 1.4 times faster and its scan is 1.7
   times faster. At four million, its scan is 2.8 times faster. It also wins for sorts of 1,000 elements, and for
-  32-bit keys at 4,000 elements (30 against 56 µs).
-- **The CPU wins for small inputs.** One thread is faster than the GPU for scan and compaction below
-  approximately 65,000 elements, and for a sort of 1,000 elements.
+  32-bit keys at 4,000 elements (26 against 54 µs).
+- **The CPU wins for small inputs.** One thread is faster than the GPU for scan and compaction up to
+  approximately 16,000 elements, and for a sort of 1,000 elements.
 
 ### Latency at the sensor rate
 
@@ -313,17 +310,17 @@ Panel (a) has 3,000 frames for each curve. Panel (b) has 1,500, and each one sta
 
 | Voxel filter, wall time [ms] | Tight loop p50 | p99 | max | 10 Hz p50 | p99 | max | Frames above 1 ms at 10 Hz |
 |---|---|---|---|---|---|---|---|
-| Native | 0.20 | 0.22 | 0.81 | 0.43 | 3.43 | 3.81 | 12 % (9 to 17) |
-| CUB sort and scan | 0.19 | 0.25 | 0.97 | 0.43 | 3.57 | 3.83 | 15 % (11 to 17) |
-| CPU, 1 thread | 7.7 | 8.7 | 9.2 | 21.4 | 27.0 | 29.0 | all |
-| Native, with transfers | 0.45 | 0.59 | 0.92 | 0.87 | 4.05 | 4.44 | 18 % (15 to 23) |
-| CUB, with transfers | 0.44 | 0.60 | 0.92 | 0.86 | 3.84 | 4.39 | 12 % (3 to 19) |
+| Native | 0.19 | 0.21 | 0.65 | 0.42 | 0.77 | 5.07 | 7 % (0 to 17) |
+| CUB sort and scan | 0.18 | 0.20 | 0.75 | 0.42 | 4.48 | 5.08 | 15 % (0 to 24) |
+| CPU, 1 thread | 7.8 | 8.6 | 8.8 | 14.2 | 27.1 | 28.6 | all |
+| Native, with transfers | 0.43 | 0.58 | 0.79 | 0.86 | 5.24 | 5.59 | 16 % (9 to 26) |
+| CUB, with transfers | 0.43 | 0.59 | 0.80 | 0.85 | 2.61 | 5.54 | 16 % (4 to 32) |
 
 The last column has the range of the 5 processes. At 10 Hz, the frames form two groups: most are fast, and some wait for a stall of
-the GPU. The size of the slow group changes from process to process, so these data show no difference between native and CUB there.
-With transfers, a frame starts and ends in pinned host memory.
+the GPU. The size of the slow group changes from process to process, and so does the p99. These data show no difference between native
+and CUB there. With transfers, a frame starts and ends in pinned host memory.
 
-### Why is the tail at 10 Hz 16 times longer?
+### Why is the tail at 10 Hz so long?
 
 ![Stalls on a 20 ms grid, stall probability against the pause, and the effect of eight conditions](docs/images/stalls.svg)
 
@@ -332,23 +329,23 @@ with a stall longer than 0.8 ms. The bars show one standard error. (c) The voxel
 
 The median and the tail have different causes, and I tested one condition at a time.
 
-**The tail comes from stalls of the GPU.** Sometimes the GPU does not answer for up to 4 ms. The
-stalls end on a 20 ms grid: 81 to 99 % of them are within 0.5 ms of one phase, in each process with more than 20 stalls.
+**The tail comes from stalls of the GPU.** Sometimes the GPU does not answer for up to 5 ms. The
+stalls end on a 20 ms grid: 56 to 86 % of them are within 0.5 ms of one phase, in each process with more than 20 stalls.
 
-- *The GPU must be idle first.* In 1.8 million runs with pauses below 0.2 ms, there was no stall. After a pause of 4 ms or
-  more, approximately 10 % of the runs had one.
-- *A small kernel each 1 ms removes most of the tail.* 7 of 1,500 frames took longer than 1 ms, against 164 in the baseline.
-  With a host that also does not sleep, no frame of 1,500 did, and the p50 went back to 0.19 ms.
+- *The GPU must be idle first.* In 1.8 million runs with pauses below 0.2 ms, there was 1 stall. After a pause of 4 ms or
+  more, 8 to 18 % of the runs had one.
+- *A small kernel each 1 ms removes most of the tail.* None of 1,500 frames took longer than 1 ms, against 229 in the baseline.
+  With a host that also does not sleep, the p50 went back to 0.19 ms.
 - *The host is not the cause.* The tail stays with a blocking wait, with a host that does not sleep, and with all CPUs busy.
 - *No change of the performance state was seen.* The driver reported the same state (P4) and the same memory clock before and
-  after each of 122 slow frames. A change during a frame would not be visible.
+  after each of 94 slow frames. A change during a frame would not be visible.
 - *The stalls come and go.* In some processes of 30 s, almost no frame was slow.
 
 **A fixed period can hide the tail.** With exactly 100 ms between frames, the phase to the 20 ms grid stays constant.
-In five processes, 0, 0, 95, 96 and 0 % of the frames took longer than 1 ms. For this reason, the benchmark adds a random delay of 0 to
+In five processes, 0, 0, 96, 0 and 0 % of the frames took longer than 1 ms. For this reason, the benchmark adds a random delay of 0 to
 20 ms to each frame.
 
-**The p50 is 2.2 times longer, mostly because the GPU was idle.** The small kernel alone decreases it from 0.43 to 0.26 ms.
+**The p50 is 2.2 times longer, mostly because the GPU was idle.** The small kernel alone decreases it from 0.43 to 0.25 ms.
 A host that does not sleep, alone, decreases it to 0.39 ms. Both together give the time of the tight loop. I did not find which part of the GPU becomes slow.
 
 **Not known:** what the GPU or its driver does each 20 ms. A desktop compositor and a browser had the GPU open during all
