@@ -95,6 +95,7 @@ public:
         Pose map_from_sensor;
     };
     std::vector<ScanPose> scan_poses() const;  // one for each call of add
+    ScanPose last_scan_pose() const;           // there must be a scan
 
     // One point for each occupied voxel of a part, in the map frame: the first keyframe of the part
     // with the smallest number. w is the number of keyframes that saw the voxel.
@@ -112,6 +113,7 @@ private:
         std::uint32_t keyframe;
         Pose keyframe_from_scan;
     };
+    ScanPose pose_of(const Scan& scan) const;
 
     MapperConfig config_;
     Aligner aligner_;

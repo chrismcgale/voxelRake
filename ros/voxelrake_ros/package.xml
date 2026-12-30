@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>voxelrake_ros</name>
+  <version>0.1.0</version>
+  <description>LiDAR odometry, objects and a map with closed loops, from the voxelrake library.</description>
+  <maintainer email="maintainer@example.com">Chris McGale</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>visualization_msgs</depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

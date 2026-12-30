@@ -197,14 +197,20 @@ void Mapper::use(Loop& loop) {
     graph_.add_edge(edge(loop));
 }
 
+Mapper::ScanPose Mapper::pose_of(const Scan& scan) const {
+    return {keyframes_[scan.keyframe].part,
+            graph_.poses()[scan.keyframe] * scan.keyframe_from_scan};
+}
+
 std::vector<Mapper::ScanPose> Mapper::scan_poses() const {
     std::vector<ScanPose> out;
     for (const Scan& scan : scans_) {
-        out.push_back({keyframes_[scan.keyframe].part,
-                       graph_.poses()[scan.keyframe] * scan.keyframe_from_scan});
+        out.push_back(pose_of(scan));
     }
     return out;
 }
+
+Mapper::ScanPose Mapper::last_scan_pose() const { return pose_of(scans_.back()); }
 
 std::vector<Point4> Mapper::map_points(float leaf, std::uint32_t part,
                                        std::uint32_t min_keyframes) const {
