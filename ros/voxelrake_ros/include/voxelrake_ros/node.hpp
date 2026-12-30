@@ -11,6 +11,7 @@
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "voxelrake/detection.hpp"
 #include "voxelrake/mapper.hpp"
 #include "voxelrake/odometry_config.hpp"
 #include "voxelrake_ros/cloud_reader.hpp"

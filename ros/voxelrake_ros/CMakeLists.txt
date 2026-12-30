@@ -37,7 +37,7 @@ if(TARGET voxelrake::voxelrake)
     target_link_libraries(voxelrake_node PRIVATE voxelrake::voxelrake)
     target_compile_definitions(voxelrake_node PRIVATE VOXELRAKE_ROS_GPU)
 endif()
-rclcpp_components_register_node(voxelrake_node PLUGIN voxelrake_ros::Node EXECUTABLE voxelrake)
+rclcpp_components_register_node(voxelrake_node PLUGIN voxelrake_ros::Node EXECUTABLE node)
 
 install(TARGETS voxelrake_node LIBRARY DESTINATION lib)
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})

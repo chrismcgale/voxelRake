@@ -1,6 +1,7 @@
 // Sends clouds of the synthetic street to the node and reads its topics.
 #include <gtest/gtest.h>
 #include <tf2_ros/static_transform_broadcaster.h>
+#include <tf2_msgs/msg/tf_message.hpp>
 
 #include <cstring>
 

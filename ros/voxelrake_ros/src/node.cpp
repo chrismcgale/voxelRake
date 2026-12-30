@@ -147,7 +147,7 @@ void Node::track(const std_msgs::msg::Header& header) {
     const voxelrake::Status status =
         engine_->track(cloud_.points, cloud_.times, stamp.seconds(), result);
     if (!status.ok()) {
-        RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "odometry: %s, required %u",
+        RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "odometry: %s, required %zu",
                               to_string(status.code), status.required);
         return;
     }
@@ -188,7 +188,7 @@ void Node::update_map(const std_msgs::msg::Header& header, const voxelrake::Odom
     const voxelrake::Status status = mapper_->add(engine_->points(), engine_->normals(),
                                                   result.map_from_sensor, result.restarted);
     if (!status.ok()) {
-        RCLCPP_ERROR(get_logger(), "mapper: %s, required %u", to_string(status.code),
+        RCLCPP_ERROR(get_logger(), "mapper: %s, required %zu", to_string(status.code),
                      status.required);
         return;
     }
@@ -253,7 +253,7 @@ void Node::detect(const std_msgs::msg::Header& header) {
     std::vector<voxelrake::ObjectBox> boxes;
     const voxelrake::Status status = engine_->detect(cloud_.points, detector_, boxes);
     if (!status.ok()) {
-        RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "detector: %s, required %u",
+        RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "detector: %s, required %zu",
                               to_string(status.code), status.required);
         return;
     }

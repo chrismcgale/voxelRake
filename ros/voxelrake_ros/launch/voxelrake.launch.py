@@ -22,7 +22,7 @@ def generate_launch_description():
         + [
             Node(
                 package="voxelrake_ros",
-                executable="voxelrake",
+                executable="node",
                 remappings=[("points", LaunchConfiguration("points"))],
                 parameters=[parameters],
                 output="screen",

@@ -102,7 +102,7 @@ connect it to the map.
 
 ```bash
 build/release/demo/slam --out out sun/*.bin --drive snow/*.bin --drive rain/*.bin
-tools/view_map.py out map.html    # one file that opens in a browser, without a server or a network
+python3 tools/view_map.py out map.html    # one file that opens in a browser, without a server or a network
 ```
 
 `slam` also writes `map.ply`, the pose of each scan before and after the loops, and each loop that it checked.
